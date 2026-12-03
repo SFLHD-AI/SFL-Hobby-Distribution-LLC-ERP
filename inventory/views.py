@@ -391,7 +391,16 @@ def stock_list_pdf(request):
         qs = [p for p in filter_products(g) if p.active]          # everything the current filters match
     hide_zero = g.get("hide_zero", "1") != "0"
     show_market = g.get("market", "1") != "0"
-    show_price = False                      # customer-facing: never prices, never costs
+    # optional price column: a % of TCGplayer market, rounded the way you like.
+    # Never your cost, never your default wholesale price.
+    from inventory.pricing import price_from_market
+    try:
+        price_pct = Decimal(g.get("price_pct") or "0")
+    except InvalidOperation:
+        price_pct = Decimal("0")
+    show_price = g.get("show_price", "0") == "1" and price_pct > 0
+    round_to = g.get("round_to", "0") if g.get("round_to", "0") in ("0", "0.25", "0.5", "1") else "0"
+    round_dir = g.get("round_dir", "nearest") if g.get("round_dir") in ("up", "down", "nearest") else "nearest"
     refresh = show_market and g.get("refresh", "1") != "0"
     products = [p for p in qs if (p.qty_on_hand > 0 or not hide_zero)]
     refreshed = False
@@ -410,14 +419,25 @@ def stock_list_pdf(request):
     groups = OrderedDict()
     for p in sorted(products, key=lambda x: ((x.category.name if x.category_id else "~"), x.sku)):
         groups.setdefault(p.category.name if p.category_id else "Other", []).append(p)
-    ncols = 4 + (1 if show_market else 0)
+    if show_price:
+        for p in products:
+            p.list_price = price_from_market(p.market_price, price_pct, round_to, round_dir)
+    ncols = 4 + (1 if show_market else 0) + (1 if show_price else 0)
+    round_words = {"0": "to the cent", "0.25": "to the nearest 25¢", "0.5": "to the nearest 50¢", "1": "to the nearest dollar"}[round_to]
+    if round_to != "0":
+        round_words = round_words.replace("nearest", {"up": "next", "down": "previous", "nearest": "nearest"}[round_dir])
+        if round_dir == "up":
+            round_words = round_words.replace("to the next", "up to the next")
+        elif round_dir == "down":
+            round_words = round_words.replace("to the previous", "down to the previous")
     company = CompanySettings.get()
     stamp = timezone.localtime()
     return pdf_response("pdf/stock_list.html", {
         "company": company, "generated": stamp, "rows": products,
         "groups": [{"name": k, "rows": v} for k, v in groups.items()],
         "total_units": sum(p.qty_on_hand for p in products),
-        "show_market": show_market, "show_price": False, "refreshed": refreshed, "ncols": ncols,
+        "show_market": show_market, "show_price": show_price, "refreshed": refreshed, "ncols": ncols,
+        "price_pct": price_pct, "round_words": round_words,
     }, f"stock-list-{stamp:%Y-%m-%d-%H%M}.pdf", inline=True)
 
 

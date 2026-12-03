@@ -195,3 +195,19 @@ def refresh_all(provider=None):
         ok += good
         fail += (not good)
     return f"Market prices: {ok} updated, {fail} failed."
+
+
+
+def price_from_market(market, pct, round_to="0", direction="nearest"):
+    """Sell price = market × pct%, rounded to an increment (1, 0.5, 0.25) up,
+    down or to the nearest. ``round_to`` "0" = plain cents. None when no market."""
+    from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
+    if not market or market <= 0:
+        return None
+    raw = Decimal(market) * Decimal(pct) / Decimal("100")
+    step = Decimal(str(round_to or "0"))
+    if step <= 0:
+        return raw.quantize(Decimal("0.01"), ROUND_HALF_UP)
+    mode = {"up": ROUND_CEILING, "down": ROUND_FLOOR}.get(direction, ROUND_HALF_UP)
+    units = (raw / step).quantize(Decimal("1"), rounding=mode)
+    return (units * step).quantize(Decimal("0.01"))

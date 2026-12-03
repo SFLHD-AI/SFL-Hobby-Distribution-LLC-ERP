@@ -434,8 +434,11 @@ market price for each sealed product as the PDF is built) — and click
 **📄 Stock list PDF**. The PDF carries your logo and contact line, the
 date and time, totals, and one row per product grouped by category:
 SKU/UPC, name (with available vs committed when some are spoken for),
-brand, on hand and TCGplayer market. Your prices and costs never appear —
-you quote those yourself. Save or share it from the phone like an invoice.
+brand, on hand and TCGplayer market. Tick **Price column on the PDF** to
+add a price set as a percentage of each item's TCGplayer market (e.g. 90%),
+rounded up, down or to the nearest dollar / 50¢ / 25¢ / cent; items with
+no market price print "ask". Your cost and your default wholesale price
+never appear. Save or share it from the phone like an invoice.
 
 ## Checking a product's average cost
 

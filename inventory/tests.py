@@ -1769,3 +1769,40 @@ class SwapLineProductTests(TestCase):
         self.client.post(f"/inventory/receiving/{r2.pk}/", {"action": "swap_line", "line_id": l2.pk, "product": self.blaster.pk})
         l2.refresh_from_db(); self.assertEqual(l2.product, self.blaster)
         self.blaster.refresh_from_db(); self.assertEqual(self.blaster.qty_on_hand, 1)
+
+
+class StockListPriceColumnTests(TestCase):
+    def test_price_from_market_rounding(self):
+        from inventory.pricing import price_from_market as f
+        self.assertEqual(f(Decimal("111.00"), 90), Decimal("99.90"))
+        self.assertEqual(f(Decimal("111.00"), 90, "1", "up"), Decimal("100.00"))
+        self.assertEqual(f(Decimal("111.00"), 90, "1", "down"), Decimal("99.00"))
+        self.assertEqual(f(Decimal("111.00"), 90, "1", "nearest"), Decimal("100.00"))
+        self.assertEqual(f(Decimal("111.00"), 90, "0.5", "down"), Decimal("99.50"))
+        self.assertEqual(f(Decimal("111.00"), 90, "0.25", "up"), Decimal("100.00"))
+        self.assertEqual(f(Decimal("1700.00"), 85, "0.25", "nearest"), Decimal("1445.00"))
+        self.assertEqual(f(Decimal("37.04"), 95, "0.25", "down"), Decimal("35.00"))
+        self.assertIsNone(f(None, 90, "1", "up"))
+
+    def test_pdf_price_column(self):
+        from django.contrib.auth.models import User
+        from unittest.mock import patch
+        from inventory.models import Category
+        self.client.force_login(User.objects.create_superuser("spc", password="x"))
+        sealed = Category.objects.create(name="Sealed TCG Product")
+        a = make_product("P-ETB", name="ETB", category=sealed, tcgplayer_id=1, market_price=Decimal("111.00"), default_price=Decimal("120"))
+        b = make_product("P-NOMKT", name="No market", category=sealed, default_price=Decimal("30"))
+        for p in (a, b):
+            StockAdjustment.create_and_apply(product=p, qty_delta=2, reason="opening", unit_cost=Decimal("50"))
+        render = lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()
+        with patch("core.pdf.render_pdf", side_effect=render):
+            html = self.client.get("/inventory/stock-list.pdf", {"refresh": "0", "show_price": "1", "price_pct": "90", "round_to": "1", "round_dir": "up"}).content.decode()
+        self.assertIn("<th class=\"r\" style=\"width:12%\">Price</th>", html)
+        self.assertIn("$100.00", html)                     # 111 × 90% = 99.90 → up to the next dollar
+        self.assertIn("ask", html)                         # no market price
+        self.assertIn("90% of market", html)
+        self.assertIn("up to the next dollar", html)
+        self.assertNotIn("$120.00", html); self.assertNotIn("50.00", html)   # never wholesale, never cost
+        with patch("core.pdf.render_pdf", side_effect=render):
+            html = self.client.get("/inventory/stock-list.pdf", {"refresh": "0", "show_price": "0", "price_pct": "90"}).content.decode()
+        self.assertNotIn(">Price<", html)

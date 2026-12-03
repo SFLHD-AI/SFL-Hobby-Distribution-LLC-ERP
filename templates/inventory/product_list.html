@@ -74,11 +74,20 @@
   <label class="inline-flex items-center gap-1 text-slate-600"><input type="checkbox" name="hide_zero" value="1" checked class="rounded"> hide 0 stock</label>
   <label class="inline-flex items-center gap-1 text-slate-600" title="Pull a fresh TCGplayer market price for each sealed product as the PDF is made"><input type="checkbox" name="refresh" value="1" checked class="rounded"> refresh TCGplayer prices</label>
 </div>
+<div class="mt-2 flex flex-wrap gap-2 items-center text-sm bg-slate-50 rounded-lg px-3 py-2">
+  <label class="inline-flex items-center gap-1 text-slate-700 font-medium"><input type="checkbox" name="show_price" value="1" class="rounded" id="spToggle"> Price column on the PDF:</label>
+  <span class="inline-flex items-center gap-1 text-slate-600"><input type="number" name="price_pct" step="0.5" min="1" max="500" value="90" class="w-20 rounded-lg border-slate-300 text-sm text-right">% of TCGplayer market</span>
+  <span class="text-slate-400">·</span>
+  <span class="inline-flex items-center gap-1 text-slate-600">round
+    <select name="round_dir" class="rounded-lg border-slate-300 text-sm"><option value="nearest">to nearest</option><option value="up">up</option><option value="down">down</option></select>
+    <select name="round_to" class="rounded-lg border-slate-300 text-sm"><option value="1">$1.00</option><option value="0.5">50¢</option><option value="0.25">25¢</option><option value="0">cent</option></select></span>
+  <span class="text-xs text-slate-400">Items without a market price show “ask”. Your cost and wholesale price never appear.</span>
+</div>
 <script>
   // unchecked boxes send nothing; the PDF view reads explicit 0/1 so each toggle really turns off
   document.querySelector('form[action*="labels"]').addEventListener('submit', function (e) {
     if (!e.submitter || !e.submitter.getAttribute('formaction')) return;
-    ['hide_zero', 'refresh'].forEach(function (name) {
+    ['hide_zero', 'refresh', 'show_price'].forEach(function (name) {
       var box = this.querySelector('input[type=checkbox][name=' + name + ']');
       var hidden = this.querySelector('input[type=hidden][data-for=' + name + ']');
       if (!hidden) { hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.dataset.for = name; this.appendChild(hidden); }
