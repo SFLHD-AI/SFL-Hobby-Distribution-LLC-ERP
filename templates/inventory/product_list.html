@@ -70,7 +70,8 @@
   <button name="mode" value="sku" class="btn-secondary">🏷 SKU labels</button>
   <button name="mode" value="bin" class="btn-secondary">🏷 Bin labels</button>
   <span class="mx-1 text-slate-300">|</span>
-  <button formaction="{% url 'stock_list_pdf' %}" class="btn-primary" title="A customer-ready PDF of what's in stock for the ticked products — quantities and TCGplayer market only, no prices or costs">📄 Stock list PDF</button>
+  {% if u_can_see_costs %}<button formaction="{% url 'stock_list_preview' %}" class="btn-primary" title="See each item's price at your % of market next to your cost and margin, then make the customer PDF from there">💲 Preview prices & margin</button>{% endif %}
+  <button formaction="{% url 'stock_list_pdf' %}" class="btn-secondary" title="Straight to the customer-ready PDF — quantities, TCGplayer market and optional prices; never costs">📄 Stock list PDF</button>
   <label class="inline-flex items-center gap-1 text-slate-600"><input type="checkbox" name="hide_zero" value="1" checked class="rounded"> hide 0 stock</label>
   <label class="inline-flex items-center gap-1 text-slate-600" title="Pull a fresh TCGplayer market price for each sealed product as the PDF is made"><input type="checkbox" name="refresh" value="1" checked class="rounded"> refresh TCGplayer prices</label>
 </div>

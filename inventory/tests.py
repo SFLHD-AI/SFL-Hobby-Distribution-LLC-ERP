@@ -1806,3 +1806,28 @@ class StockListPriceColumnTests(TestCase):
         with patch("core.pdf.render_pdf", side_effect=render):
             html = self.client.get("/inventory/stock-list.pdf", {"refresh": "0", "show_price": "0", "price_pct": "90"}).content.decode()
         self.assertNotIn(">Price<", html)
+
+
+class StockListPreviewTests(TestCase):
+    def test_preview_shows_margin_and_links_to_costless_pdf(self):
+        from django.contrib.auth.models import User
+        from unittest.mock import patch
+        from inventory.models import Category
+        self.client.force_login(User.objects.create_superuser("prev", password="x"))
+        sealed = Category.objects.create(name="Sealed TCG Product")
+        a = make_product("PV-ETB", name="ETB", category=sealed, tcgplayer_id=1, market_price=Decimal("111.00"))
+        StockAdjustment.create_and_apply(product=a, qty_delta=3, reason="opening", unit_cost=Decimal("62.50"))
+        html = self.client.get("/inventory/stock-list/preview/", {"refresh": "0", "price_pct": "90", "round_to": "1", "round_dir": "up"}).content.decode()
+        self.assertIn("your eyes only", html)
+        self.assertIn("$100.00", html)              # price
+        self.assertIn("$62.50", html)               # cost (owner view)
+        self.assertIn("$37.50", html)               # margin per unit
+        self.assertIn("37.5%", html)                # margin %
+        self.assertIn("show_price=1", html); self.assertIn("refresh=0", html)
+        # the PDF built from the preview's link carries prices but no cost
+        import re
+        m = re.search(r'href="/inventory/stock-list\.pdf\?([^"]+)"', html)
+        render = lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()
+        with patch("core.pdf.render_pdf", side_effect=render):
+            pdf = self.client.get("/inventory/stock-list.pdf?" + m.group(1).replace("&amp;", "&")).content.decode()
+        self.assertIn("$100.00", pdf); self.assertNotIn("62.50", pdf)

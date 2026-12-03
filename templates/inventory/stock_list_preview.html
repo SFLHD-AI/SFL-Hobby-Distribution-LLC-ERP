@@ -1,0 +1,71 @@
+{% extends "base.html" %}{% load humanize %}
+{% block title %}Stock list — prices & margin{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+  <h1 class="page-title">Stock list — prices &amp; margin <span class="badge bg-amber-100 text-amber-800 align-middle">your eyes only</span></h1>
+  <a href="{% url 'product_list' %}{% if filters_query %}?{{ filters_query }}{% endif %}" class="btn-secondary">← Inventory</a>
+</div>
+<p class="text-sm text-slate-500 mb-4">This is the owner's view: the price each item would carry on the customer sheet at your % of market, next to your average cost and the margin. Adjust and re-run until it looks right, then make the PDF — the PDF shows prices only, never costs.{% if refreshed %} TCGplayer market prices were refreshed just now.{% endif %}</p>
+
+<form method="get" class="card-pad mb-4 flex flex-wrap gap-3 items-end field-inline">
+  {% for pid in ids %}<input type="hidden" name="id" value="{{ pid }}">{% endfor %}
+  {% for k, v in request.GET.items %}{% if k in "q category brand active in_stock low" and v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+  <input type="hidden" name="hide_zero" value="{% if hide_zero %}1{% else %}0{% endif %}">
+  <input type="hidden" name="show_price" value="1">
+  <div><label class="text-xs text-slate-500 block mb-1">% of TCGplayer market</label><input type="number" name="price_pct" step="0.5" min="1" max="500" value="{{ price_pct|floatformat:'-2' }}" class="w-28 text-right"></div>
+  <div><label class="text-xs text-slate-500 block mb-1">Round</label>
+    <select name="round_dir"><option value="nearest" {% if round_dir == 'nearest' %}selected{% endif %}>to nearest</option><option value="up" {% if round_dir == 'up' %}selected{% endif %}>up</option><option value="down" {% if round_dir == 'down' %}selected{% endif %}>down</option></select></div>
+  <div><label class="text-xs text-slate-500 block mb-1">to</label>
+    <select name="round_to"><option value="1" {% if round_to == '1' %}selected{% endif %}>$1.00</option><option value="0.5" {% if round_to == '0.5' %}selected{% endif %}>50¢</option><option value="0.25" {% if round_to == '0.25' %}selected{% endif %}>25¢</option><option value="0" {% if round_to == '0' %}selected{% endif %}>cent</option></select></div>
+  <label class="text-sm inline-flex items-center gap-1.5"><input type="checkbox" name="refresh" value="1" {% if refresh %}checked{% endif %} class="rounded"> refresh market again</label>
+  <button class="btn-secondary">↻ Recalculate</button>
+</form>
+
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+  <div class="stat"><p class="lbl">Items</p><p class="val">{{ rows|length }}</p><p class="text-xs text-slate-500">{{ total_units|intcomma }} units{% if n_unpriced %} · {{ n_unpriced }} without a market price{% endif %}</p></div>
+  <div class="stat"><p class="lbl">On hand at your cost</p><p class="val !text-xl">${{ total_cost|floatformat:2|intcomma }}</p></div>
+  <div class="stat"><p class="lbl">At these prices</p><p class="val !text-xl">${{ total_at_price|floatformat:2|intcomma }}</p><p class="text-xs text-slate-500">priced items only</p></div>
+  <div class="stat"><p class="lbl">Margin if it all sold</p>{% with m=total_at_price|add:0 %}<p class="val !text-xl {% if total_at_price < priced_cost %}text-red-600{% else %}text-emerald-700{% endif %}">${{ total_at_price|floatformat:2|intcomma }}</p>{% endwith %}<p class="text-xs text-slate-500" id="marginNote">vs ${{ priced_cost|floatformat:2|intcomma }} cost on those items</p></div>
+</div>
+
+<div class="card overflow-x-auto">
+  <table class="tbl">
+    <thead><tr><th>SKU</th><th>Product</th><th class="num">On hand</th><th class="num">Market</th><th class="num">Price ({{ price_pct|floatformat:"-2" }}%)</th><th class="num">Your cost</th><th class="num">Margin / unit</th><th class="num">Margin %</th><th class="num">Margin on hand</th></tr></thead>
+    <tbody>
+    {% for g in groups %}
+      <tr class="bg-slate-50"><td colspan="9" class="font-semibold text-xs uppercase tracking-wide text-slate-600">{{ g.name }}</td></tr>
+      {% for p in g.rows %}
+      <tr>
+        <td><a href="{% url 'product_detail' p.pk %}" class="text-indigo-600 font-medium hover:underline">{{ p.sku }}</a></td>
+        <td class="whitespace-normal">{{ p.name }}</td>
+        <td class="num">{{ p.qty_on_hand }}</td>
+        <td class="num">{% if p.market_price %}${{ p.market_price|floatformat:2|intcomma }}{% else %}<span class="text-slate-400">—</span>{% endif %}</td>
+        <td class="num font-semibold">{% if p.list_price %}${{ p.list_price|floatformat:2|intcomma }}{% else %}<span class="text-amber-700 text-xs">ask</span>{% endif %}</td>
+        <td class="num">${{ p.avg_cost|floatformat:2|intcomma }}</td>
+        <td class="num {% if p.margin_unit is not None and p.margin_unit < 0 %}text-red-600 font-semibold{% endif %}">{% if p.margin_unit is not None %}${{ p.margin_unit|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+        <td class="num">{% if p.margin_pct is not None %}<span class="badge {% if p.margin_pct < 0 %}bg-red-100 text-red-700{% elif p.margin_pct < 10 %}bg-amber-100 text-amber-800{% elif p.margin_pct < 25 %}bg-sky-100 text-sky-700{% else %}bg-emerald-100 text-emerald-700{% endif %}">{{ p.margin_pct }}%</span>{% else %}—{% endif %}</td>
+        <td class="num {% if p.margin_unit is not None and p.margin_unit < 0 %}text-red-600{% endif %}">{% if p.margin_unit is not None %}${{ p.margin_unit|floatformat:2|intcomma }}{% endif %}</td>
+      </tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="mt-4 card-pad flex flex-wrap gap-3 items-center">
+  <a href="{% url 'stock_list_pdf' %}?{{ pdf_query }}" target="_blank" class="btn-primary">📄 Make the customer PDF with these prices</a>
+  <a href="{% url 'stock_list_pdf' %}?{{ pdf_query_noprice }}" target="_blank" class="btn-secondary">📄 PDF without a price column</a>
+  <span class="text-xs text-slate-500">Both PDFs use exactly this selection and the market prices on this page; neither shows your cost.</span>
+</div>
+<script>
+  // "Margin on hand" per row = margin/unit × on hand; computed here to keep the template simple
+  document.querySelectorAll("tbody tr").forEach(tr => {
+    const tds = tr.querySelectorAll("td"); if (tds.length < 9) return;
+    const qty = parseInt(tds[2].textContent, 10), mu = parseFloat(tds[6].textContent.replace(/[$,]/g, ""));
+    if (!isNaN(qty) && !isNaN(mu)) tds[8].textContent = "$" + (qty * mu).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  });
+  const tot = parseFloat("{{ total_at_price }}"), cost = parseFloat("{{ priced_cost }}");
+  const el = document.querySelector("#marginNote").previousElementSibling;
+  if (el && !isNaN(tot) && !isNaN(cost)) el.textContent = "$" + (tot - cost).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+</script>
+{% endblock %}

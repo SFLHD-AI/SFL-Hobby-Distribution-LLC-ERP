@@ -375,15 +375,12 @@ def toggle_low_stock_mute(request, pk):
     return redirect(ref) if ref else redirect("product_detail", pk=pk)
 
 
-@module_required("inventory")
-def stock_list_pdf(request):
-    """Customer-facing PDF of what's in stock for the ticked products:
-    quantities as of now, TCGplayer market refreshed on the spot, your price.
-    Never shows cost."""
+def _stock_list_build(g, allow_refresh=True):
+    """Shared by the preview page and the PDF: pick products, refresh market,
+    work out list prices. Returns a context dict."""
     from collections import OrderedDict
     from core.models import CompanySettings
-    from core.pdf import pdf_response
-    g = request.GET if request.method == "GET" else request.POST
+    from inventory.pricing import price_from_market
     ids = g.getlist("id")
     if ids:
         qs = list(Product.objects.filter(active=True, pk__in=ids).select_related("brand", "category"))
@@ -391,9 +388,6 @@ def stock_list_pdf(request):
         qs = [p for p in filter_products(g) if p.active]          # everything the current filters match
     hide_zero = g.get("hide_zero", "1") != "0"
     show_market = g.get("market", "1") != "0"
-    # optional price column: a % of TCGplayer market, rounded the way you like.
-    # Never your cost, never your default wholesale price.
-    from inventory.pricing import price_from_market
     try:
         price_pct = Decimal(g.get("price_pct") or "0")
     except InvalidOperation:
@@ -401,7 +395,7 @@ def stock_list_pdf(request):
     show_price = g.get("show_price", "0") == "1" and price_pct > 0
     round_to = g.get("round_to", "0") if g.get("round_to", "0") in ("0", "0.25", "0.5", "1") else "0"
     round_dir = g.get("round_dir", "nearest") if g.get("round_dir") in ("up", "down", "nearest") else "nearest"
-    refresh = show_market and g.get("refresh", "1") != "0"
+    refresh = allow_refresh and show_market and g.get("refresh", "1") != "0"
     products = [p for p in qs if (p.qty_on_hand > 0 or not hide_zero)]
     refreshed = False
     if refresh:
@@ -416,13 +410,18 @@ def stock_list_pdf(request):
             elif p.tcgplayer_unit_id:
                 refresh_unit_price(p, provider)
                 refreshed = True
+    products.sort(key=lambda x: ((x.category.name if x.category_id else "~"), x.sku))
     groups = OrderedDict()
-    for p in sorted(products, key=lambda x: ((x.category.name if x.category_id else "~"), x.sku)):
+    for p in products:
         groups.setdefault(p.category.name if p.category_id else "Other", []).append(p)
-    if show_price:
-        for p in products:
-            p.list_price = price_from_market(p.market_price, price_pct, round_to, round_dir)
-    ncols = 4 + (1 if show_market else 0) + (1 if show_price else 0)
+    for p in products:
+        p.list_price = price_from_market(p.market_price, price_pct, round_to, round_dir) if price_pct > 0 else None
+        if p.list_price is not None:
+            p.margin_unit = (p.list_price - p.avg_cost).quantize(Decimal("0.01"))
+            p.margin_pct = ((p.list_price - p.avg_cost) / p.list_price * 100).quantize(Decimal("0.1")) if p.list_price else None
+            p.cost_pct_of_price = (p.avg_cost / p.list_price * 100).quantize(Decimal("0.1")) if p.list_price else None
+        else:
+            p.margin_unit = p.margin_pct = p.cost_pct_of_price = None
     round_words = {"0": "to the cent", "0.25": "to the nearest 25¢", "0.5": "to the nearest 50¢", "1": "to the nearest dollar"}[round_to]
     if round_to != "0":
         round_words = round_words.replace("nearest", {"up": "next", "down": "previous", "nearest": "nearest"}[round_dir])
@@ -430,15 +429,55 @@ def stock_list_pdf(request):
             round_words = round_words.replace("to the next", "up to the next")
         elif round_dir == "down":
             round_words = round_words.replace("to the previous", "down to the previous")
-    company = CompanySettings.get()
-    stamp = timezone.localtime()
-    return pdf_response("pdf/stock_list.html", {
-        "company": company, "generated": stamp, "rows": products,
+    priced = [p for p in products if p.list_price is not None]
+    return {
+        "company": CompanySettings.get(), "generated": timezone.localtime(), "rows": products,
         "groups": [{"name": k, "rows": v} for k, v in groups.items()],
         "total_units": sum(p.qty_on_hand for p in products),
-        "show_market": show_market, "show_price": show_price, "refreshed": refreshed, "ncols": ncols,
-        "price_pct": price_pct, "round_words": round_words,
-    }, f"stock-list-{stamp:%Y-%m-%d-%H%M}.pdf", inline=True)
+        "show_market": show_market, "show_price": show_price, "refreshed": refreshed,
+        "ncols": 4 + (1 if show_market else 0) + (1 if show_price else 0),
+        "price_pct": price_pct, "round_to": round_to, "round_dir": round_dir, "round_words": round_words,
+        "hide_zero": hide_zero, "refresh": refresh, "ids": ids,
+        # owner-only totals for the preview (never rendered in the PDF)
+        "total_cost": sum((p.avg_cost * p.qty_on_hand for p in products), Decimal("0")).quantize(Decimal("0.01")),
+        "total_at_price": sum((p.list_price * p.qty_on_hand for p in priced), Decimal("0")).quantize(Decimal("0.01")),
+        "priced_cost": sum((p.avg_cost * p.qty_on_hand for p in priced), Decimal("0")).quantize(Decimal("0.01")),
+        "n_unpriced": len(products) - len(priced),
+    }
+
+
+@module_required("inventory")
+def stock_list_preview(request):
+    """Owner's look before the customer PDF: the price each item would get
+    at the chosen % of market, your cost and the margin — then one click to
+    the PDF (which never shows cost)."""
+    if not can_see_costs(request.user):
+        return redirect("stock_list_pdf")
+    g = request.GET.copy()
+    g.setdefault("show_price", "1")
+    g.setdefault("price_pct", "90")
+    g.setdefault("round_to", "1")
+    ctx = _stock_list_build(g)
+    # the PDF link reuses the exact same selection; market was just refreshed, so don't refresh twice
+    keep = g.copy()
+    keep["refresh"] = "0"
+    keep["show_price"] = "1" if ctx["price_pct"] > 0 else "0"
+    ctx["pdf_query"] = keep.urlencode()
+    ctx["pdf_query_noprice"] = (lambda q: (q.__setitem__("show_price", "0"), q.urlencode())[1])(keep.copy())
+    ctx["filters_query"] = "&".join(f"{k}={v}" for k, v in g.items() if k in ("q", "category", "brand", "active", "in_stock", "low") and v)
+    return render(request, "inventory/stock_list_preview.html", ctx)
+
+
+@module_required("inventory")
+def stock_list_pdf(request):
+    """Customer-facing PDF of what's in stock: quantities as of now, TCGplayer
+    market refreshed on the spot, optional price as a % of market. Never cost."""
+    from core.pdf import pdf_response
+    g = request.GET if request.method == "GET" else request.POST
+    ctx = _stock_list_build(g)
+    for key in ("total_cost", "priced_cost"):          # belt and braces: cost never reaches the PDF template
+        ctx.pop(key, None)
+    return pdf_response("pdf/stock_list.html", ctx, f"stock-list-{ctx['generated']:%Y-%m-%d-%H%M}.pdf", inline=True)
 
 
 @module_required("inventory")

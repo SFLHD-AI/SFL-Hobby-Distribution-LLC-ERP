@@ -440,6 +440,13 @@ rounded up, down or to the nearest dollar / 50¢ / 25¢ / cent; items with
 no market price print "ask". Your cost and your default wholesale price
 never appear. Save or share it from the phone like an invoice.
 
+**Preview prices & margin** (costs role only) opens the owner's view first:
+the same selection with each item's price at your % of market next to your
+average cost, margin per unit, margin % and totals. Change the % or the
+rounding and recalculate until it looks right, then click through to the
+customer PDF (with or without the price column) — the PDF uses exactly
+that selection and those market prices, and never shows cost.
+
 ## Checking a product's average cost
 
 A product's page (costs visible) has **Check average cost**: it replays
