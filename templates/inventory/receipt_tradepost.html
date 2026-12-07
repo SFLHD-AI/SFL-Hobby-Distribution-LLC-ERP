@@ -48,6 +48,33 @@
   <span class="text-sm text-slate-500 ml-auto">{{ n_new }} to log worth ${{ total_new|floatformat:2|intcomma }}{% if last_sync %} · synced {{ last_sync|timesince }} ago{% endif %}</span>
 </form>
 
+{% if incoming_rows %}
+<details class="card-pad mb-4" {% if view == 'open' or view == 'new' %}open{% endif %}>
+  <summary class="cursor-pointer font-semibold flex flex-wrap items-center gap-2">📦 Coming in from Tradepost, by product
+    <span class="badge bg-sky-100 text-sky-700">{{ incoming_qty|intcomma }} units</span><span class="badge bg-slate-100 text-slate-600">${{ incoming_cost|floatformat:2|intcomma }}</span>
+    <span class="text-xs font-normal text-slate-500">open fills whose order hasn't been received yet</span></summary>
+  <div class="overflow-x-auto mt-3">
+    <table class="tbl">
+      <thead><tr><th>Product</th><th class="num">Qty coming</th><th class="num">Avg cost / unit</th><th class="num">Total</th><th class="num">Orders</th><th class="num">On hand now</th><th class="num">Avg now</th><th class="num">Avg after arrival</th></tr></thead>
+      <tbody>
+      {% for r in incoming_rows %}
+        <tr>
+          <td class="whitespace-normal">{% if r.product %}<a href="{% url 'product_detail' r.product.pk %}" class="text-indigo-600 font-medium hover:underline">{{ r.sku }}</a> <span class="text-slate-600">{{ r.name }}</span>{% else %}<span class="text-slate-700">{{ r.name }}</span> <span class="badge bg-amber-100 text-amber-700">not matched to a product yet</span>{% endif %}{% if r.disputed %} <span class="badge bg-red-100 text-red-700">dispute</span>{% endif %}</td>
+          <td class="num font-semibold">{{ r.qty|intcomma }}</td>
+          <td class="num">${{ r.avg|floatformat:2|intcomma }}</td>
+          <td class="num">${{ r.cost|floatformat:2|intcomma }}</td>
+          <td class="num">{{ r.n_orders }}</td>
+          <td class="num">{% if r.product %}{{ r.on_hand }}{% else %}—{% endif %}</td>
+          <td class="num">{% if r.product %}${{ r.avg_now|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
+          <td class="num">{% if r.product %}<span class="font-semibold">${{ r.avg_after|floatformat:2|intcomma }}</span>{% else %}—{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="text-xs text-slate-500 mt-2">Avg cost / unit is the weighted average across those fills (fees-in where Tradepost reports it; original price while a dispute is open). “Avg after arrival” blends them with what you already have on hand; freight and duties get added when the order is marked received.</p>
+</details>
+{% endif %}
 <form method="post" id="tpForm">{% csrf_token %}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="days" value="{{ days }}">
 <div class="card overflow-x-auto">
   <table class="tbl">

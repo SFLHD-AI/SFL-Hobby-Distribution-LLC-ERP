@@ -1831,3 +1831,30 @@ class StockListPreviewTests(TestCase):
         with patch("core.pdf.render_pdf", side_effect=render):
             pdf = self.client.get("/inventory/stock-list.pdf?" + m.group(1).replace("&amp;", "&")).content.decode()
         self.assertIn("$100.00", pdf); self.assertNotIn("62.50", pdf)
+
+
+class TradepostIncomingSummaryTests(TestCase):
+    def test_by_product_totals_and_blended_average(self):
+        from django.contrib.auth.models import User
+        from unittest import mock
+        from core.models import CompanySettings
+        from inventory import tradepost as tp
+        from inventory.models import Receipt, TradepostFill
+        self.client.force_login(User.objects.create_superuser("tpsum", password="x"))
+        c = CompanySettings.get(); c.tradepost_api_key = "tp_live_x"; c.save()
+        p = make_product("NT", name="National Treasures"); p.tradepost_config_id = "cfg-nt"; p.save()
+        StockAdjustment.create_and_apply(product=p, qty_delta=2, reason="opening", unit_cost=Decimal("2600"))
+        TradepostFill.objects.create(execution_id="a", order_number="TPST-A", config_id="cfg-nt", product_name="National Treasures", quantity=2, unit_cost=Decimal("2500"), status="SETTLED")
+        TradepostFill.objects.create(execution_id="b", order_number="TPST-B", config_id="cfg-nt", product_name="National Treasures", quantity=1, unit_cost=Decimal("2800"), status="SETTLING")
+        TradepostFill.objects.create(execution_id="c", order_number="TPST-C", config_id="cfg-x", product_name="Mystery Lot", quantity=4, unit_cost=Decimal("10"), status="SETTLED")
+        done = Receipt.objects.create(reference="done", posted=True, posted_at=timezone.now())
+        TradepostFill.objects.create(execution_id="d", order_number="TPST-D", config_id="cfg-nt", product_name="National Treasures", quantity=9, unit_cost=Decimal("1"), status="SETTLED", receipt=done)
+        with mock.patch.object(tp.TradepostClient, "list_buys", lambda self, since=None, **kw: []):
+            html = self.client.get("/inventory/receiving/tradepost/").content.decode()
+        self.assertIn("Coming in from Tradepost, by product", html)
+        self.assertIn(">3<", html)                       # 2 + 1 units of NT; the received order (9) excluded
+        self.assertIn("$2,600.00", html)                 # avg of fills: (5000 + 2800) / 3
+        self.assertIn("$2,600.00</span>", html)          # avg after arrival: (2×2600 + 7800) / 5 = 2600
+        self.assertIn("Mystery Lot", html)
+        self.assertIn("not matched to a product yet", html)
+        self.assertIn("7 units", html)                   # 3 + 4

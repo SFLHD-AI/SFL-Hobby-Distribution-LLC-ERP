@@ -476,18 +476,20 @@ class CreditMemo(SoftDeleteModel):
                 product = line.product
                 if not product:
                     continue
-                on_hand = Product_all(product)
+                from inventory.models import Product as _P
+                fresh = _P.all_objects.only("qty_on_hand", "avg_cost").get(pk=product.pk)
+                on_hand, cur_avg = fresh.qty_on_hand, fresh.avg_cost
                 if on_hand < line.received_qty:
                     raise ValidationError(f"Only {on_hand} of {product.sku} on hand — the returned units were sold, "
                                           "so this memo can't be voided.")
-                unit = line.cost_snapshot or product.avg_cost
+                unit = line.cost_snapshot or cur_avg
                 remaining = on_hand - line.received_qty
                 if remaining > 0:
-                    new_avg = ((Decimal(on_hand) * product.avg_cost - Decimal(line.received_qty) * unit)
+                    new_avg = ((Decimal(on_hand) * cur_avg - Decimal(line.received_qty) * unit)
                                / Decimal(remaining)).quantize(Decimal("0.0001"), ROUND_HALF_UP)
                     new_avg = max(new_avg, Decimal("0"))
                 else:
-                    new_avg = product.avg_cost
+                    new_avg = cur_avg
                 product.apply_movement(movement_type="credit_restock", qty_delta=-line.received_qty, user=user,
                                        unit_cost=unit, new_avg_cost=new_avg, reference=self.number, source=self,
                                        note=f"Credit memo {self.number} voided")
@@ -517,9 +519,17 @@ class CreditMemo(SoftDeleteModel):
                 if q < 0 or q > line.qty:
                     raise ValidationError(f"{line.description}: received must be between 0 and {line.qty}.")
                 if q and line.product:
+                    from inventory.models import Product as _P
+                    fresh = _P.all_objects.only("qty_on_hand", "avg_cost").get(pk=line.product_id)
+                    unit = line.cost_snapshot or fresh.avg_cost
+                    if fresh.qty_on_hand <= 0:
+                        new_avg = unit
+                    else:
+                        new_avg = ((Decimal(fresh.qty_on_hand) * fresh.avg_cost + Decimal(q) * unit)
+                                   / Decimal(fresh.qty_on_hand + q)).quantize(Decimal("0.0001"), ROUND_HALF_UP)
                     line.product.apply_movement(
                         movement_type="credit_restock", qty_delta=q, user=user,
-                        unit_cost=line.cost_snapshot or line.product.avg_cost,
+                        unit_cost=unit, new_avg_cost=new_avg,
                         reference=self.number, source=self,
                         note=f"Return on {self.invoice.number}")
                 line.received_qty = q

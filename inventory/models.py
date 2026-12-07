@@ -329,7 +329,10 @@ class Product(SoftDeleteModel):
                 qty += d
             elif d < 0:
                 out = -d
-                if m.movement_type in ("receipt", "supplier_return") and qty + d > 0:
+                if qty + d <= 0:
+                    avg = m.avg_cost_after
+                    why = f"{out} out — nothing left, average carries over until the next units come in"
+                elif m.movement_type in ("receipt", "supplier_return", "credit_restock") and qty + d > 0:
                     # units leaving at the cost they came in at: roll the average back
                     avg = ((Decimal(qty) * avg - Decimal(out) * m.unit_cost) / Decimal(qty + d)).quantize(FOURPLACES, ROUND_HALF_UP)
                     avg = max(avg, Decimal("0"))
@@ -796,7 +799,7 @@ class Receipt(SoftDeleteModel):
         with transaction.atomic():
             for line in lines:
                 product = line.product
-                on_hand = Product.all_objects.get(pk=product.pk).qty_on_hand
+                on_hand, cur_avg = _fresh_qty_avg(product)
                 if on_hand < line.qty:
                     raise ValidationError(
                         f"Only {on_hand} of {product.sku} are on hand but this order received {line.qty} — "
@@ -804,7 +807,7 @@ class Receipt(SoftDeleteModel):
                 unit = line.landed_unit_cost or line.unit_cost
                 remaining = on_hand - line.qty
                 if remaining > 0:
-                    new_avg = ((Decimal(on_hand) * product.avg_cost - Decimal(line.qty) * unit)
+                    new_avg = ((Decimal(on_hand) * cur_avg - Decimal(line.qty) * unit)
                                / Decimal(remaining)).quantize(FOURPLACES, ROUND_HALF_UP)
                     new_avg = max(new_avg, Decimal("0"))
                 else:
@@ -880,13 +883,14 @@ class Receipt(SoftDeleteModel):
                 line.save(update_fields=["landed_unit_cost"])
 
                 product = line.product
-                # Weighted average cost roll-forward
-                on_hand = Product.all_objects.get(pk=product.pk).qty_on_hand
+                # Weighted average cost roll-forward (fresh numbers: an earlier
+                # line of this same receipt may have moved this product already)
+                on_hand, cur_avg = _fresh_qty_avg(product)
                 if on_hand <= 0:
                     new_avg = landed_unit
                 else:
                     new_avg = (
-                        (Decimal(on_hand) * product.avg_cost + Decimal(line.qty) * landed_unit)
+                        (Decimal(on_hand) * cur_avg + Decimal(line.qty) * landed_unit)
                         / Decimal(on_hand + line.qty)
                     ).quantize(FOURPLACES, ROUND_HALF_UP)
                 product.apply_movement(
@@ -988,25 +992,25 @@ def swap_receipt_line_product(line, new_product, user=None):
     with transaction.atomic():
         if receipt.posted:
             unit = line.landed_unit_cost or line.unit_cost
-            on_hand = Product.all_objects.get(pk=old.pk).qty_on_hand
+            on_hand, old_cur = _fresh_qty_avg(old)
             if on_hand < line.qty:
                 raise ValidationError(f"Only {on_hand} of {old.sku} are on hand but this line received {line.qty} — "
                                       "some were already sold under the wrong product. Fix those sales first, or move "
                                       "what's left with a stock adjustment.")
             remaining = on_hand - line.qty
             if remaining > 0:
-                old_avg = ((Decimal(on_hand) * old.avg_cost - Decimal(line.qty) * unit) / Decimal(remaining)).quantize(FOURPLACES, ROUND_HALF_UP)
+                old_avg = ((Decimal(on_hand) * old_cur - Decimal(line.qty) * unit) / Decimal(remaining)).quantize(FOURPLACES, ROUND_HALF_UP)
                 old_avg = max(old_avg, Decimal("0"))
             else:
                 prev = StockMovement.objects.filter(product=old).exclude(source_type="Receipt", source_id=str(receipt.pk)).order_by("-id").first()
                 old_avg = prev.avg_cost_after if prev else unit
             old.apply_movement(movement_type="receipt", qty_delta=-line.qty, user=user, unit_cost=unit, new_avg_cost=old_avg,
                                reference=f"RCV-{receipt.pk}", source=receipt, note=f"Moved to {new_product.sku} (logged against the wrong product)")
-            new_on_hand = Product.all_objects.get(pk=new_product.pk).qty_on_hand
+            new_on_hand, new_cur = _fresh_qty_avg(new_product)
             if new_on_hand <= 0:
                 new_avg = unit
             else:
-                new_avg = ((Decimal(new_on_hand) * new_product.avg_cost + Decimal(line.qty) * unit)
+                new_avg = ((Decimal(new_on_hand) * new_cur + Decimal(line.qty) * unit)
                            / Decimal(new_on_hand + line.qty)).quantize(FOURPLACES, ROUND_HALF_UP)
             new_product.apply_movement(movement_type="receipt", qty_delta=line.qty, user=user, unit_cost=unit, new_avg_cost=new_avg,
                                        reference=f"RCV-{receipt.pk}", source=receipt, note=f"Moved from {old.sku} (logged against the wrong product)")
@@ -1025,6 +1029,14 @@ def swap_receipt_line_product(line, new_product, user=None):
         log_activity(user, "receipt_line_product_changed", receipt,
                      changes={"from": old.sku, "to": new_product.sku, "qty": line.qty})
     return line
+
+
+def _fresh_qty_avg(product):
+    """Current on-hand and average straight from the database. A receipt with two
+    lines for the same product (two Tradepost fills) must see the first line's
+    effect before computing the second."""
+    row = Product.all_objects.only("qty_on_hand", "avg_cost").get(pk=product.pk)
+    return row.qty_on_hand, row.avg_cost
 
 
 class ReceiptAdjustment(models.Model):
@@ -1092,22 +1104,22 @@ class ReceiptAdjustment(models.Model):
             raise ValidationError("The supplier credit can't be negative.")
         product = line.product
         with transaction.atomic():
-            on_hand = Product.all_objects.get(pk=product.pk).qty_on_hand
+            on_hand, cur_avg = _fresh_qty_avg(product)
             if on_hand < qty:
                 raise ValidationError(f"Only {on_hand} of {product.sku} on hand — some have already been sold.")
             if kind == "return":
                 unit = line.landed_unit_cost or line.unit_cost
                 remaining = on_hand - qty
                 if remaining > 0:
-                    new_avg = ((Decimal(on_hand) * product.avg_cost - Decimal(qty) * unit)
+                    new_avg = ((Decimal(on_hand) * cur_avg - Decimal(qty) * unit)
                                / Decimal(remaining)).quantize(FOURPLACES, ROUND_HALF_UP)
                     if new_avg < 0:
                         new_avg = Decimal("0.0000")
                 else:
-                    new_avg = product.avg_cost      # nothing left: keep the last known cost
+                    new_avg = cur_avg               # nothing left: keep the last known cost
                 mtype, label = "supplier_return", "Returned to supplier"
             else:
-                unit = product.avg_cost
+                unit = cur_avg
                 new_avg = None
                 mtype, label = "write_off", "Damaged, written off"
             adj = cls.objects.create(receipt=receipt, line=line, kind=kind, qty=qty,
@@ -1150,11 +1162,11 @@ class ReceiptAdjustment(models.Model):
             return
         product = self.line.product
         with transaction.atomic():
-            on_hand = Product.all_objects.get(pk=product.pk).qty_on_hand
+            on_hand, cur_avg = _fresh_qty_avg(product)
             unit = self.unit_cost_removed
             if self.kind == "return":
-                new_avg = ((Decimal(on_hand) * product.avg_cost + Decimal(self.qty) * unit)
-                           / Decimal(on_hand + self.qty)).quantize(FOURPLACES, ROUND_HALF_UP)
+                new_avg = ((Decimal(on_hand) * cur_avg + Decimal(self.qty) * unit)
+                           / Decimal(on_hand + self.qty)).quantize(FOURPLACES, ROUND_HALF_UP) if on_hand > 0 else unit
             else:
                 new_avg = None
             self.reversal = product.apply_movement(

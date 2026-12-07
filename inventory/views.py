@@ -930,6 +930,39 @@ def receipt_tradepost(request):
             p["url"] = carrier_url(p.get("carrier"), p.get("tracking"))
     ctx["fills"] = fills
     allq = TradepostFill.objects.exclude(status__in=["FAILED", "REVERSED"])
+    # What's on its way from Tradepost, per product: every OPEN fill (logged or
+    # not, as long as its order hasn't been received), with the weighted
+    # average unit cost across those fills and what your average becomes once
+    # they land.
+    incoming = {}
+    for f in allq.filter(closed=False).select_related("receipt", "matched_product"):
+        if f.receipt_id and f.receipt and f.receipt.posted:
+            continue
+        prod = f.product
+        key = ("p", prod.pk) if prod else ("n", f.config_id or f.product_name)
+        row = incoming.setdefault(key, {"product": prod, "name": prod.name if prod else f.product_name,
+                                        "sku": prod.sku if prod else "", "qty": 0, "cost": Decimal("0"),
+                                        "orders": set(), "disputed": False})
+        row["qty"] += f.quantity
+        row["cost"] += f.line_total
+        row["orders"].add(f.order_number)
+        row["disputed"] = row["disputed"] or f.disputed
+    rows = []
+    for row in incoming.values():
+        if not row["qty"]:
+            continue
+        row["avg"] = (row["cost"] / row["qty"]).quantize(Decimal("0.01"))
+        row["n_orders"] = len(row["orders"])
+        p = row["product"]
+        if p is not None:
+            on_hand = max(p.qty_on_hand, 0)
+            row["on_hand"], row["avg_now"] = on_hand, p.avg_cost
+            row["avg_after"] = ((Decimal(on_hand) * p.avg_cost + row["cost"]) / Decimal(on_hand + row["qty"])).quantize(Decimal("0.01"))
+        rows.append(row)
+    rows.sort(key=lambda r: -r["cost"])
+    ctx["incoming_rows"] = rows
+    ctx["incoming_qty"] = sum(r["qty"] for r in rows)
+    ctx["incoming_cost"] = sum((r["cost"] for r in rows), Decimal("0"))
     ctx["n_open"] = allq.filter(closed=False).count()
     ctx["n_new"] = allq.filter(receipt__isnull=True, closed=False).count()
     ctx["n_logged"] = allq.filter(receipt__isnull=False, closed=False).count()

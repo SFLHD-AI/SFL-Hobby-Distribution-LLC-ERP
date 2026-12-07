@@ -245,6 +245,11 @@ How the screen works:
   invoice #**, Reference or Notes — so orders you logged by hand show up as
   *Logged* with a link to the RCV. If one didn't match, open
   *already logged? link it* on the row and type the RCV number.
+* **Coming in, by product.** The panel above the fill list totals every
+  open fill whose order hasn't been received yet, per product: units
+  coming, weighted average cost per unit across those fills, total, number
+  of orders, what you have on hand now and what your average cost becomes
+  once they land.
 * **Disputes.** A fill in dispute (or with an open dispute) is logged at
   the *original* price and quantity you bought — the cross price, not
   Tradepost's post-dispute figures, which can move while it is open. The
@@ -446,6 +451,23 @@ average cost, margin per unit, margin % and totals. Change the % or the
 rounding and recalculate until it looks right, then click through to the
 customer PDF (with or without the price column) — the PDF uses exactly
 that selection and those market prices, and never shows cost.
+
+## Average cost: how it is guaranteed
+
+`inventory/test_cost_integrity.py` drives every stock path through the real
+models — Tradepost fills into orders, receipts with freight and duties
+split by merchandise value, sales, partial receiving, un-receive and
+re-receive (including down to zero), damaged write-offs, returns with undo
+and erase, credit-memo restock and void, moving a line to the right
+product — and checks the product after **every step** against an
+independent weighted-average calculation, plus two invariants: on-hand
+equals the sum of the movement ledger, and replaying the ledger reproduces
+the stored average. It finishes with 900 randomly ordered operations
+across three products on three seeds. Rules: units come in at landed cost
+and roll the average (4 dp at each step); sales and write-offs leave at the
+average; un-receives, returns and voided restocks leave at the cost they
+came in at and roll the average back; when stock hits zero the next units
+in start the average fresh.
 
 ## Checking a product's average cost
 
