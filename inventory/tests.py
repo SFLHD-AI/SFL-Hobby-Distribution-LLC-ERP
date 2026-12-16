@@ -1626,6 +1626,11 @@ class StockListPdfTests(TestCase):
         self.assertNotIn("Wholesale", html)
         self.assertNotIn("60.00", html)                          # never the cost
         self.assertIn("<b>2</b>products in stock", html)
+        self.assertNotIn("Case of", html)                        # neither product is a case
+        self.a.unit_of_measure = "case"; self.a.case_pack_qty = 6; self.a.save()
+        with patch("core.pdf.render_pdf", side_effect=lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()):
+            html2 = self.client.get("/inventory/stock-list.pdf", {"id": [self.a.pk, self.c.pk], "refresh": "0"}).content.decode()
+        self.assertIn("Case of 6", html2)
         self.assertIn("<b>10</b>units on hand", html)
         # toggles off: zero-stock shown, no refresh
         fake.calls.clear()
