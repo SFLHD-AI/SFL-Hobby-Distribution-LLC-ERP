@@ -4,6 +4,8 @@
 <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
   <h1 class="page-title">Inventory</h1>
   <div class="flex flex-wrap gap-2">
+    {% if u_can_see_costs %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="refresh_market"><input type="hidden" name="qs" value="{{ request.GET.urlencode }}">
+      <button class="btn-secondary" title="Pull a fresh TCGplayer market price for every sealed product with a TCGplayer link (also runs automatically every hour)">↻ Refresh TCGplayer prices</button></form>{% endif %}
     <a href="{% url 'pricelist_list' %}" class="btn-secondary">Price lists</a>
     <a href="{% url 'product_deleted' %}" class="btn-secondary" title="Bring back a product you deleted">Deleted</a>
     <a href="?{{ request.GET.urlencode }}&export=csv" class="btn-secondary">⬇ CSV</a>

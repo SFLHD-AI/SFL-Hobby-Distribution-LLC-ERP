@@ -8,6 +8,7 @@ from django.db import models
 from django.utils import timezone
 from urllib.parse import urlencode
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
 from core.csvutils import csv_response
 from core.models import log_activity
@@ -65,6 +66,15 @@ def filter_products(params):
 
 @module_required("inventory")
 def product_list(request):
+    if request.method == "POST" and request.POST.get("action") == "refresh_market":
+        if not can_see_costs(request.user):
+            messages.error(request, "You don't have permission to refresh market prices.")
+        else:
+            from inventory.pricing import refresh_all
+            messages.success(request, refresh_all() + " TCGplayer market prices also refresh on their own at the top of every hour.")
+        from django.http import QueryDict
+        back = QueryDict(request.POST.get("qs") or "", mutable=False).urlencode()
+        return redirect(f"{reverse('product_list')}{'?' + back if back else ''}")
     products = filter_products(request.GET)
 
     if request.GET.get("export") == "csv":

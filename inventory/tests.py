@@ -1858,3 +1858,21 @@ class TradepostIncomingSummaryTests(TestCase):
         self.assertIn("Mystery Lot", html)
         self.assertIn("not matched to a product yet", html)
         self.assertIn("7 units", html)                   # 3 + 4
+
+
+class InventoryRefreshButtonTests(TestCase):
+    def test_button_refreshes_all_eligible_products(self):
+        from django.contrib.auth.models import User
+        from unittest.mock import patch
+        from inventory.models import Category
+        self.client.force_login(User.objects.create_superuser("rb", password="x"))
+        sealed = Category.objects.create(name="Sealed TCG Product")
+        a = make_product("RB-1", category=sealed, tcgplayer_id=11)
+        b = make_product("RB-2", category=sealed, tcgplayer_id=22)
+        fake = MarketPriceTests.FakeProvider({11: Decimal("50"), 22: Decimal("75")})
+        with patch("inventory.pricing.get_provider", return_value=fake):
+            r = self.client.post("/inventory/", {"action": "refresh_market", "qs": "q=RB&in_stock=0"}, follow=True)
+        self.assertEqual(sorted(fake.calls), [11, 22])
+        self.assertIn("2 updated", r.content.decode())
+        self.assertIn("q=RB", r.redirect_chain[0][0])
+        a.refresh_from_db(); self.assertEqual(a.market_price, Decimal("50"))
