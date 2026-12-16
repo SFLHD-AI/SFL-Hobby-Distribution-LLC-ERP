@@ -1271,6 +1271,9 @@ class CaseVsSinglesMarketTests(TestCase):
         self.assertIn("Case at singles", detail)
         self.assertIn("$1,920.00", detail)
         self.assertIn("78.1% of singles", detail)
+        lst = self.client.get("/inventory/?q=PE-BUNDLE-CASE").content.decode()
+        self.assertIn("78.1%", lst)                       # list shows the singles-based figure
+        self.assertNotIn(">88.2%<", lst)
         rep = self.client.get("/reports/market-check/").content.decode()
         self.assertIn("Cost % of singles", rep)
         self.assertIn("78.1%", rep)
