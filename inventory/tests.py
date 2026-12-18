@@ -1952,3 +1952,16 @@ class RepackLabelTests(TestCase):
         self.assertIn("size: 6in 4in", html)
         self.assertNotIn("40.00", html)                        # never cost
         self.assertIn("📦 Pack Up label", self.client.get(f"/inventory/{p.pk}/").content.decode())
+
+    def test_company_header_and_contact_on_labels(self):
+        from django.contrib.auth.models import User
+        from core.models import CompanySettings
+        c = CompanySettings.get(); c.company_name = "SFL Hobby Distribution"; c.phone = "555-0100"; c.email = "hi@example.com"; c.save()
+        self.client.force_login(User.objects.create_superuser("rp2", password="x"))
+        p = make_product("SKU-HDR", name="Header Test Box", upc="196214112599")
+        html = self.client.get(f"/inventory/{p.pk}/repack-label/", {"count": "6"}).content.decode()
+        self.assertIn('<div class="co">SFL Hobby Distribution</div>', html)
+        self.assertIn("555-0100 · hi@example.com", html)
+        self.assertEqual(html.count("SFL Hobby Distribution"), 1)  # top header only, not repeated at the bottom
+        html = self.client.get("/inventory/labels/", {"id": p.pk}).content.decode()
+        self.assertIn('<div class="co">SFL Hobby Distribution</div>', html)

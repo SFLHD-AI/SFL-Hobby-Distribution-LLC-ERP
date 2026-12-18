@@ -439,7 +439,7 @@ cartons you packed (one label each), the date, your initials and an
 optional note (e.g. the RCV they came from). Each label is a 4″×6″
 landscape page for the thermal printer: product name, brand / category /
 bin, the count in a big box, the SKU barcode (scans into orders, picking
-and receiving like any SKU), UPC, box n of N, a PACK UP tag with date and
+and receiving like any SKU), UPC, box n of N, your company name and contact line (phone and email from Settings) across the top, a PACK UP tag with date and
 initials. No cost or price. Print dialog: 4 x 6 in, landscape, no margins,
 100%.
 

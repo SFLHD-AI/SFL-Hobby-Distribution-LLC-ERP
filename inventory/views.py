@@ -527,7 +527,10 @@ def repack_label(request, pk):
     except ValueError:
         packed = timezone.localdate()
     labels = [{"n": i + 1, "of": boxes} for i in range(boxes)]
+    company = CompanySettings.get()
+    contact = " · ".join(x for x in [company.phone, company.email] if x)
     return render(request, "inventory/repack_label.html", {
+        "contact": contact,
         "product": product, "img": img, "count": count, "labels": labels,
         "packed": packed, "by": (g.get("by") or "").strip()[:12], "note": (g.get("note") or "").strip()[:80],
         "company": CompanySettings.get(),
@@ -538,6 +541,8 @@ def repack_label(request, pk):
 def product_labels(request):
     """Printable 2" x 1" Code 128 labels for SKUs and/or bin locations."""
     import base64
+
+    from core.models import CompanySettings
 
     import barcode
     from barcode.writer import ImageWriter
@@ -567,7 +572,7 @@ def product_labels(request):
         for _ in range(copies):
             labels.append({"img": f"data:image/png;base64,{img_b64}",
                            "title": title, "sub": sub})
-    return render(request, "inventory/labels.html", {"labels": labels})
+    return render(request, "inventory/labels.html", {"labels": labels, "company": CompanySettings.get()})
 
 
 # ---------------------------------------------------------------------------

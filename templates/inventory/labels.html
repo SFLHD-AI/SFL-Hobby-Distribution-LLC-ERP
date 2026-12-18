@@ -15,12 +15,14 @@
     display: flex; flex-direction: column; align-items: center; justify-content: space-between;
     overflow: hidden; page-break-after: always; background: #fff;
   }
+  .label .co { font-size: 5.5pt; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; line-height: 1.05;
+               white-space: nowrap; max-width: 1.88in; overflow: hidden; text-overflow: ellipsis; }
   .label b   { font-size: 8.5pt; line-height: 1.05; white-space: nowrap; max-width: 1.88in;
                overflow: hidden; text-overflow: ellipsis; }
   .label small { font-size: 5.5pt; color: #333; line-height: 1.05; white-space: nowrap;
                  max-width: 1.88in; overflow: hidden; text-overflow: ellipsis; }
-  .label .bc { height: 0.52in; width: 1.88in; display: flex; align-items: center; justify-content: center; }
-  .label .bc img { max-height: 0.52in; max-width: 1.88in; width: auto; height: 100%; }
+  .label .bc { height: 0.46in; width: 1.88in; display: flex; align-items: center; justify-content: center; }
+  .label .bc img { max-height: 0.46in; max-width: 1.88in; width: auto; height: 100%; }
 
   /* screen preview only */
   @media screen {
@@ -45,6 +47,7 @@
 <div class="sheet">
   {% for l in labels %}
   <div class="label">
+    <div class="co">{{ company.company_name }}</div>
     <b>{{ l.title }}</b>
     <div class="bc"><img src="{{ l.img }}" alt=""></div>
     <small>{{ l.sub }}</small>

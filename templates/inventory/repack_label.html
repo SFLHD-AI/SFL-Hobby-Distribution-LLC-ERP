@@ -9,15 +9,18 @@
   body { font-family: Helvetica, Arial, sans-serif; margin: 0; background: #eee; color: #000; }
   .label { width: 6in; height: 4in; padding: 0.22in 0.28in 0.2in; background: #fff; page-break-after: always;
            display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+  .hdr { text-align: center; border-bottom: 1px solid #000; padding-bottom: 0.04in; margin-bottom: 0.08in; }
+  .hdr .co { font-size: 12pt; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; line-height: 1.1; }
+  .hdr .ct { font-size: 8pt; color: #222; line-height: 1.2; }
   .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.2in; }
-  .name { font-size: 20pt; font-weight: 800; line-height: 1.1; max-height: 0.95in; overflow: hidden; }
+  .name { font-size: 20pt; font-weight: 800; line-height: 1.1; max-height: 0.8in; overflow: hidden; }
   .meta { font-size: 10pt; color: #222; margin-top: 0.06in; }
   .qty { text-align: center; border: 3px solid #000; border-radius: 10px; padding: 0.06in 0.18in; min-width: 1.45in; }
   .qty .n { font-size: 44pt; font-weight: 900; line-height: 1; }
   .qty .u { font-size: 9pt; letter-spacing: 2px; text-transform: uppercase; }
   .mid { display: flex; align-items: center; gap: 0.25in; }
   .bc { flex: 1; text-align: center; }
-  .bc img { width: 100%; max-width: 3.9in; height: 0.95in; object-fit: contain; }
+  .bc img { width: 100%; max-width: 3.9in; height: 0.85in; object-fit: contain; }
   .sku { font-family: Menlo, Consolas, monospace; font-size: 15pt; font-weight: 700; letter-spacing: 2px; margin-top: 0.02in; }
   .upc { font-family: Menlo, Consolas, monospace; font-size: 8.5pt; color: #333; }
   .box { text-align: center; border-left: 2px solid #000; padding-left: 0.2in; }
@@ -47,6 +50,10 @@
 <div class="sheet">
 {% for l in labels %}
   <div class="label">
+    <div class="hdr">
+      <div class="co">{{ company.company_name }}</div>
+      {% if contact %}<div class="ct">{{ contact }}</div>{% endif %}
+    </div>
     <div class="top">
       <div>
         <div class="name">{{ product.name }}</div>
@@ -61,7 +68,6 @@
     <div class="bottom">
       <div><span class="tag">PACK UP</span> &nbsp;Packed {{ packed|date:"M j, Y" }}{% if by %} · {{ by }}{% endif %}</div>
       <div class="note">{{ note }}</div>
-      <div>{{ company.company_name }}</div>
     </div>
   </div>
 {% endfor %}
