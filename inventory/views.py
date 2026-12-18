@@ -424,8 +424,14 @@ def _stock_list_build(g, allow_refresh=True):
     groups = OrderedDict()
     for p in products:
         groups.setdefault(p.category.name if p.category_id else "Other", []).append(p)
+    # cases can be priced against the single box's market × case qty instead of
+    # the case's own market: ticked per product on the preview page
+    singles = set(g.getlist("singles"))
     for p in products:
-        p.list_price = price_from_market(p.market_price, price_pct, round_to, round_dir) if price_pct > 0 else None
+        p.can_price_vs_singles = bool(p.case_market_from_units)
+        p.price_vs_singles = p.can_price_vs_singles and str(p.pk) in singles
+        p.price_basis = p.case_market_from_units if p.price_vs_singles else p.market_price
+        p.list_price = price_from_market(p.price_basis, price_pct, round_to, round_dir) if price_pct > 0 else None
         if p.list_price is not None:
             p.margin_unit = (p.list_price - p.avg_cost).quantize(Decimal("0.01"))
             p.margin_pct = ((p.list_price - p.avg_cost) / p.list_price * 100).quantize(Decimal("0.1")) if p.list_price else None
@@ -447,7 +453,8 @@ def _stock_list_build(g, allow_refresh=True):
         "show_market": show_market, "show_price": show_price, "refreshed": refreshed,
         "ncols": 4 + (1 if show_market else 0) + (1 if show_price else 0),
         "price_pct": price_pct, "round_to": round_to, "round_dir": round_dir, "round_words": round_words,
-        "hide_zero": hide_zero, "refresh": refresh, "ids": ids,
+        "hide_zero": hide_zero, "refresh": refresh, "ids": ids, "singles": sorted(singles),
+        "n_vs_singles": sum(1 for p in products if p.price_vs_singles),
         # owner-only totals for the preview (never rendered in the PDF)
         "total_cost": sum((p.avg_cost * p.qty_on_hand for p in products), Decimal("0")).quantize(Decimal("0.01")),
         "total_at_price": sum((p.list_price * p.qty_on_hand for p in priced), Decimal("0")).quantize(Decimal("0.01")),

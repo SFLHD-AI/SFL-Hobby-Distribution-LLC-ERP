@@ -1884,3 +1884,30 @@ class InventoryRefreshButtonTests(TestCase):
         self.assertIn("2 updated", r.content.decode())
         self.assertIn("q=RB", r.redirect_chain[0][0])
         a.refresh_from_db(); self.assertEqual(a.market_price, Decimal("50"))
+
+
+class PriceCaseVsSinglesTests(TestCase):
+    def test_preview_checkbox_switches_basis_and_carries_to_pdf(self):
+        import re
+        from django.contrib.auth.models import User
+        from unittest.mock import patch
+        from inventory.models import Category
+        self.client.force_login(User.objects.create_superuser("cvs", password="x"))
+        sealed = Category.objects.create(name="Sealed TCG Product")
+        case = make_product("PE-CASE", name="Bundle case", category=sealed, unit_of_measure="case", case_pack_qty=6,
+                            tcgplayer_id=1, tcgplayer_unit_id=2, market_price=Decimal("1700"), unit_market_price=Decimal("320"))
+        StockAdjustment.create_and_apply(product=case, qty_delta=2, reason="opening", unit_cost=Decimal("1500"))
+        base = {"refresh": "0", "price_pct": "90", "round_to": "1", "round_dir": "nearest"}
+        html = self.client.get("/inventory/stock-list/preview/", base).content.decode()
+        self.assertIn('name="singles" value="%d"' % case.pk, html)
+        self.assertIn("$1,530.00", html)                      # 90% of the case market 1700
+        html = self.client.get("/inventory/stock-list/preview/", {**base, "singles": [str(case.pk)]}).content.decode()
+        self.assertIn("$1,728.00", html)                      # 90% of 320 × 6 = 1920
+        self.assertIn("$320.00 × 6", html)
+        m = re.search(r'href="/inventory/stock-list\.pdf\?([^"]+)"', html)
+        q = m.group(1).replace("&amp;", "&")
+        self.assertIn("singles=%d" % case.pk, q)
+        render = lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()
+        with patch("core.pdf.render_pdf", side_effect=render):
+            pdf = self.client.get("/inventory/stock-list.pdf?" + q).content.decode()
+        self.assertIn("$1,728.00", pdf); self.assertIn("6 × $320.00 single", pdf); self.assertNotIn("1,500", pdf)

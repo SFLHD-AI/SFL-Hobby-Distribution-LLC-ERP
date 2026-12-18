@@ -68,7 +68,7 @@
         <td>{{ p.name }}{% if p.unit_of_measure == "case" %} <span class="case">Case of {{ p.case_pack_qty }}</span>{% endif %}{% if p.qty_committed %}<div class="muted">{{ p.qty_available }} available · {{ p.qty_committed }} committed</div>{% endif %}</td>
         <td>{{ p.brand|default:"" }}</td>
         <td class="r qty">{{ p.qty_on_hand|intcomma }}</td>
-        {% if show_market %}<td class="r">{% if p.market_price %}${{ p.market_price|floatformat:2|intcomma }}{% elif p.tcgplayer_id %}<span class="muted">n/a</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+        {% if show_market %}<td class="r">{% if show_price and p.price_vs_singles %}${{ p.case_market_from_units|floatformat:2|intcomma }}<div class="muted">{{ p.case_pack_qty }} × ${{ p.unit_market_price|floatformat:2 }} single</div>{% elif p.market_price %}${{ p.market_price|floatformat:2|intcomma }}{% elif p.tcgplayer_id %}<span class="muted">n/a</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
         {% if show_price %}<td class="r qty">{% if p.list_price %}${{ p.list_price|floatformat:2|intcomma }}{% else %}<span class="muted">ask</span>{% endif %}</td>{% endif %}
       </tr>
       {% endfor %}
@@ -76,6 +76,6 @@
     </tbody>
   </table>
 
-  <div class="note">Quantities are as of the moment this list was generated and are subject to prior sale.{% if show_market %} TCGplayer market prices are shown for reference only and change throughout the day.{% endif %}{% if show_price %} Prices are per unit, set at {{ price_pct|floatformat:"-2" }}% of the TCGplayer market price shown, rounded {{ round_words }}; items marked “ask” are priced on request.{% endif %}</div>
+  <div class="note">Quantities are as of the moment this list was generated and are subject to prior sale.{% if show_market %} TCGplayer market prices are shown for reference only and change throughout the day.{% endif %}{% if show_price %} Prices are per unit, set at {{ price_pct|floatformat:"-2" }}% of the TCGplayer market price shown{% if n_vs_singles %} (cases marked “× single” are valued at the single box's market times the case count){% endif %}, rounded {{ round_words }}; items marked “ask” are priced on request.{% endif %}</div>
 </body>
 </html>
