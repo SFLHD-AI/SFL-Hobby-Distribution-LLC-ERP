@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Repack label — {{ product.sku }}{% endblock %}
+{% block title %}Pack Up label — {{ product.sku }}{% endblock %}
 {% block content %}
-<h1 class="page-title mb-1">Repack label</h1>
+<h1 class="page-title mb-1">Pack Up label</h1>
 <p class="text-sm text-slate-500 mb-4"><b>{{ product.sku }}</b> — {{ product.name }}. A 4″×6″ landscape label for a box you packed yourself: name, SKU barcode, how many are inside, box n of N, packed date. No cost, no price.</p>
 <form method="get" target="_blank" class="card-pad grid sm:grid-cols-2 lg:grid-cols-4 gap-4 field-inline max-w-4xl">
   <div><label class="text-xs text-slate-500 block mb-1">Units in this box *</label><input type="number" name="count" min="1" required autofocus class="w-full text-lg" placeholder="e.g. 12"></div>

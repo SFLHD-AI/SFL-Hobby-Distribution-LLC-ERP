@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta charset="utf-8"><title>Repack label — {{ product.sku }}</title>
+<meta charset="utf-8"><title>Pack Up label — {{ product.sku }}</title>
 <style>
   /* 4" × 6" thermal label, landscape: 6in wide × 4in tall, one box per page */
   @page { size: 6in 4in; margin: 0; }
@@ -59,7 +59,7 @@
       <div class="box"><div class="n">{{ l.n }}<span style="font-size:14pt;font-weight:600">/{{ l.of }}</span></div><div class="u">box</div></div>
     </div>
     <div class="bottom">
-      <div><span class="tag">REPACK</span> &nbsp;Packed {{ packed|date:"M j, Y" }}{% if by %} · {{ by }}{% endif %}</div>
+      <div><span class="tag">PACK UP</span> &nbsp;Packed {{ packed|date:"M j, Y" }}{% if by %} · {{ by }}{% endif %}</div>
       <div class="note">{{ note }}</div>
       <div>{{ company.company_name }}</div>
     </div>

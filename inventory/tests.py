@@ -1948,7 +1948,7 @@ class RepackLabelTests(TestCase):
         self.assertEqual(html.count('class="label"'), 3)
         self.assertIn(">12<", html); self.assertIn("1<span", html); self.assertIn("/3</span>", html)
         self.assertIn("data:image/png;base64", html)
-        self.assertIn("REPACK", html); self.assertIn("from RCV-89", html); self.assertIn("· RC", html)
+        self.assertIn("PACK UP", html); self.assertIn("from RCV-89", html); self.assertIn("· RC", html)
         self.assertIn("size: 6in 4in", html)
         self.assertNotIn("40.00", html)                        # never cost
-        self.assertIn("📦 Repack label", self.client.get(f"/inventory/{p.pk}/").content.decode())
+        self.assertIn("📦 Pack Up label", self.client.get(f"/inventory/{p.pk}/").content.decode())
