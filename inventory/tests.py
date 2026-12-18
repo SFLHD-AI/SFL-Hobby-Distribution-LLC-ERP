@@ -1808,8 +1808,8 @@ class StockListPriceColumnTests(TestCase):
         self.assertIn("<th class=\"r\" style=\"width:12%\">Price</th>", html)
         self.assertIn("$100.00", html)                     # 111 × 90% = 99.90 → up to the next dollar
         self.assertIn("ask", html)                         # no market price
-        self.assertIn("90% of market", html)
-        self.assertIn("up to the next dollar", html)
+        for leak in ("90% of market", "up to the next dollar", "rounded", "% of the TCGplayer"):
+            self.assertNotIn(leak, html)                   # pricing rule is internal, never on the customer sheet
         self.assertNotIn("$120.00", html); self.assertNotIn("50.00", html)   # never wholesale, never cost
         with patch("core.pdf.render_pdf", side_effect=render):
             html = self.client.get("/inventory/stock-list.pdf", {"refresh": "0", "show_price": "0", "price_pct": "90"}).content.decode()
@@ -1910,7 +1910,7 @@ class PriceCaseVsSinglesTests(TestCase):
         render = lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()
         with patch("core.pdf.render_pdf", side_effect=render):
             pdf = self.client.get("/inventory/stock-list.pdf?" + q).content.decode()
-        self.assertIn("$1,728.00", pdf); self.assertIn("6 × $320.00 single", pdf); self.assertNotIn("1,500", pdf)
+        self.assertIn("$1,728.00", pdf); self.assertNotIn("single", pdf); self.assertNotIn("1,500", pdf)
 
 
 class HideMarketColumnTests(TestCase):
