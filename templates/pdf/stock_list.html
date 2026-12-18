@@ -43,7 +43,7 @@
     </div>
     <div class="title"><h1>Stock list</h1>
       <div class="meta">{{ generated|date:"l, F j, Y · g:i A" }}<br>
-        {% if show_market %}TCGplayer market prices refreshed {% if refreshed %}at {{ generated|date:"g:i A" }}{% else %}as last fetched{% endif %}{% endif %}</div></div>
+        {% if show_market or show_price %}TCGplayer market prices refreshed {% if refreshed %}at {{ generated|date:"g:i A" }}{% else %}as last fetched{% endif %}{% endif %}</div></div>
   </div>
 
   <div class="summary">
@@ -76,6 +76,6 @@
     </tbody>
   </table>
 
-  <div class="note">Quantities are as of the moment this list was generated and are subject to prior sale.{% if show_market %} TCGplayer market prices are shown for reference only and change throughout the day.{% endif %}{% if show_price %} Prices are per unit, set at {{ price_pct|floatformat:"-2" }}% of the TCGplayer market price shown{% if n_vs_singles %} (cases marked “× single” are valued at the single box's market times the case count){% endif %}, rounded {{ round_words }}; items marked “ask” are priced on request.{% endif %}</div>
+  <div class="note">Quantities are as of the moment this list was generated and are subject to prior sale.{% if show_market %} TCGplayer market prices are shown for reference only and change throughout the day.{% endif %}{% if show_price %} Prices are per unit, set at {{ price_pct|floatformat:"-2" }}% of the TCGplayer market price{% if show_market %} shown{% endif %}{% if n_vs_singles %} (cases marked “× single” are valued at the single box's market times the case count){% endif %}, rounded {{ round_words }}; items marked “ask” are priced on request.{% endif %}</div>
 </body>
 </html>

@@ -1911,3 +1911,25 @@ class PriceCaseVsSinglesTests(TestCase):
         with patch("core.pdf.render_pdf", side_effect=render):
             pdf = self.client.get("/inventory/stock-list.pdf?" + q).content.decode()
         self.assertIn("$1,728.00", pdf); self.assertIn("6 × $320.00 single", pdf); self.assertNotIn("1,500", pdf)
+
+
+class HideMarketColumnTests(TestCase):
+    def test_market_column_can_be_hidden_while_prices_still_use_it(self):
+        from django.contrib.auth.models import User
+        from unittest.mock import patch
+        from inventory.models import Category
+        self.client.force_login(User.objects.create_superuser("hm", password="x"))
+        sealed = Category.objects.create(name="Sealed TCG Product")
+        a = make_product("HM-1", category=sealed, tcgplayer_id=5, market_price=Decimal("100"))
+        StockAdjustment.create_and_apply(product=a, qty_delta=1, reason="opening", unit_cost=Decimal("40"))
+        render = lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()
+        fake = MarketPriceTests.FakeProvider({5: Decimal("120")})
+        with patch("inventory.pricing.get_provider", return_value=fake), patch("core.pdf.render_pdf", side_effect=render):
+            html = self.client.get("/inventory/stock-list.pdf", {"market": "0", "show_price": "1", "price_pct": "90", "round_to": "0", "refresh": "1"}).content.decode()
+        self.assertNotIn("TCGplayer mkt", html)                 # column gone
+        self.assertNotIn("$120.00", html)                       # market value not printed
+        self.assertIn("$108.00", html)                          # but the price used the fresh market (120 × 90%)
+        self.assertEqual(fake.calls, [5])
+        prev = self.client.get("/inventory/stock-list/preview/", {"market": "0", "refresh": "0", "price_pct": "90"}).content.decode()
+        self.assertIn("market=0", prev)
+        self.assertIn("The market column is hidden on them.", prev)

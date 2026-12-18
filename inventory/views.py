@@ -405,7 +405,8 @@ def _stock_list_build(g, allow_refresh=True):
     show_price = g.get("show_price", "0") == "1" and price_pct > 0
     round_to = g.get("round_to", "0") if g.get("round_to", "0") in ("0", "0.25", "0.5", "1") else "0"
     round_dir = g.get("round_dir", "nearest") if g.get("round_dir") in ("up", "down", "nearest") else "nearest"
-    refresh = allow_refresh and show_market and g.get("refresh", "1") != "0"
+    # refresh whenever market prices are used at all (shown, or behind the price column)
+    refresh = allow_refresh and (show_market or show_price) and g.get("refresh", "1") != "0"
     products = [p for p in qs if (p.qty_on_hand > 0 or not hide_zero)]
     refreshed = False
     if refresh:
@@ -479,6 +480,7 @@ def stock_list_preview(request):
     keep = g.copy()
     keep["refresh"] = "0"
     keep["show_price"] = "1" if ctx["price_pct"] > 0 else "0"
+    keep["market"] = "1" if ctx["show_market"] else "0"
     ctx["pdf_query"] = keep.urlencode()
     ctx["pdf_query_noprice"] = (lambda q: (q.__setitem__("show_price", "0"), q.urlencode())[1])(keep.copy())
     ctx["filters_query"] = "&".join(f"{k}={v}" for k, v in g.items() if k in ("q", "category", "brand", "active", "in_stock", "low") and v)
