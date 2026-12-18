@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><title>Repack label — {{ product.sku }}</title>
+<style>
+  /* 4" × 6" thermal label, landscape: 6in wide × 4in tall, one box per page */
+  @page { size: 6in 4in; margin: 0; }
+  * { box-sizing: border-box; }
+  body { font-family: Helvetica, Arial, sans-serif; margin: 0; background: #eee; color: #000; }
+  .label { width: 6in; height: 4in; padding: 0.22in 0.28in 0.2in; background: #fff; page-break-after: always;
+           display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.2in; }
+  .name { font-size: 20pt; font-weight: 800; line-height: 1.1; max-height: 0.95in; overflow: hidden; }
+  .meta { font-size: 10pt; color: #222; margin-top: 0.06in; }
+  .qty { text-align: center; border: 3px solid #000; border-radius: 10px; padding: 0.06in 0.18in; min-width: 1.45in; }
+  .qty .n { font-size: 44pt; font-weight: 900; line-height: 1; }
+  .qty .u { font-size: 9pt; letter-spacing: 2px; text-transform: uppercase; }
+  .mid { display: flex; align-items: center; gap: 0.25in; }
+  .bc { flex: 1; text-align: center; }
+  .bc img { width: 100%; max-width: 3.9in; height: 0.95in; object-fit: contain; }
+  .sku { font-family: Menlo, Consolas, monospace; font-size: 15pt; font-weight: 700; letter-spacing: 2px; margin-top: 0.02in; }
+  .upc { font-family: Menlo, Consolas, monospace; font-size: 8.5pt; color: #333; }
+  .box { text-align: center; border-left: 2px solid #000; padding-left: 0.2in; }
+  .box .n { font-size: 26pt; font-weight: 800; line-height: 1; }
+  .box .u { font-size: 8.5pt; letter-spacing: 1.5px; text-transform: uppercase; }
+  .bottom { display: flex; justify-content: space-between; align-items: flex-end; font-size: 9.5pt; border-top: 1px solid #000; padding-top: 0.06in; }
+  .tag { font-size: 8pt; font-weight: 800; letter-spacing: 2px; border: 1.5px solid #000; padding: 1px 6px; border-radius: 4px; }
+  .note { font-size: 9.5pt; max-width: 3.4in; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media screen {
+    body { padding: 16px; }
+    .toolbar { margin-bottom: 14px; font-size: 14px; }
+    .toolbar button { font-size: 15px; padding: 8px 14px; border-radius: 8px; border: 1px solid #999; background: #fff; cursor: pointer; }
+    .toolbar .primary { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+    .sheet { display: flex; flex-wrap: wrap; gap: 12px; }
+    .label { border: 1px dashed #bbb; border-radius: 6px; }
+    .hint { color: #555; font-size: 12.5px; margin-top: 8px; max-width: 640px; }
+  }
+  @media print { .toolbar, .hint { display: none; } .sheet { display: block; } }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button onclick="history.back()">← Back</button>
+  <button class="primary" onclick="window.print()">🖨 Print {{ labels|length }} label{{ labels|length|pluralize }}</button>
+</div>
+<p class="hint">Each box is its own 4×6 page. Print dialog: thermal printer, paper <b>4 x 6 in</b>, <b>landscape</b>, margins <b>none</b>, scale <b>100%</b>.</p>
+<div class="sheet">
+{% for l in labels %}
+  <div class="label">
+    <div class="top">
+      <div>
+        <div class="name">{{ product.name }}</div>
+        <div class="meta">{% if product.brand %}{{ product.brand }}{% endif %}{% if product.brand and product.category %} · {% endif %}{% if product.category %}{{ product.category }}{% endif %}{% if product.bin_location %} · Bin {{ product.bin_location }}{% endif %}</div>
+      </div>
+      <div class="qty"><div class="n">{{ count }}</div><div class="u">{% if product.unit_of_measure == "each" %}units{% else %}{{ product.get_unit_of_measure_display|lower }}{{ count|pluralize:"es" }}{% endif %} inside</div></div>
+    </div>
+    <div class="mid">
+      <div class="bc"><img src="{{ img }}" alt=""><div class="sku">{{ product.sku }}</div>{% if product.upc and product.upc != product.sku %}<div class="upc">UPC {{ product.upc }}</div>{% endif %}</div>
+      <div class="box"><div class="n">{{ l.n }}<span style="font-size:14pt;font-weight:600">/{{ l.of }}</span></div><div class="u">box</div></div>
+    </div>
+    <div class="bottom">
+      <div><span class="tag">REPACK</span> &nbsp;Packed {{ packed|date:"M j, Y" }}{% if by %} · {{ by }}{% endif %}</div>
+      <div class="note">{{ note }}</div>
+      <div>{{ company.company_name }}</div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+</body>
+</html>

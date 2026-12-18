@@ -15,6 +15,7 @@
   </div>
   <div class="flex gap-2">
     <a href="{% url 'product_labels' %}?id={{ product.pk }}&copies=1&mode=sku" target="_blank" class="btn-secondary">🏷 Label</a>
+    <a href="{% url 'repack_label' product.pk %}" class="btn-secondary" title="4×6 label for a box you packed yourself: name, SKU barcode, count inside">📦 Repack label</a>
     <a href="{% url 'product_edit' product.pk %}" class="btn-primary">Edit</a>
     <form method="post" action="{% url 'product_delete' product.pk %}"
           onsubmit="return confirm('Delete {{ product.sku }}? Its sales/movement history is kept and an admin can restore it, but it disappears from inventory, ordering and picking.');">

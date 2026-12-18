@@ -500,6 +500,41 @@ def stock_list_pdf(request):
 
 
 @module_required("inventory")
+def repack_label(request, pk):
+    """4×6 landscape thermal label for a box you packed yourself (your own case
+    pack of loose boxes): product name, SKU barcode, the count you typed, box
+    n of N, packed date / by, optional note. Internal — never cost or price."""
+    import base64
+    import barcode
+    from barcode.writer import ImageWriter
+    from core.models import CompanySettings
+    product = get_object_or_404(Product, pk=pk)
+    g = request.GET
+    if not g.get("count"):
+        return render(request, "inventory/repack_form.html", {"product": product, "today": timezone.localdate()})
+    try:
+        count = max(1, int(g.get("count") or 0))
+        boxes = max(1, min(int(g.get("boxes") or 1), 200))
+    except ValueError:
+        messages.error(request, "Enter whole numbers for the count and the number of boxes.")
+        return redirect("repack_label", pk)
+    code = barcode.get("code128", product.barcode_value(), writer=ImageWriter())
+    buf = io.BytesIO()
+    code.write(buf, options={"module_height": 14.0, "write_text": False, "quiet_zone": 3.0, "dpi": 300})
+    img = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    try:
+        packed = timezone.datetime.fromisoformat(g.get("date")).date() if g.get("date") else timezone.localdate()
+    except ValueError:
+        packed = timezone.localdate()
+    labels = [{"n": i + 1, "of": boxes} for i in range(boxes)]
+    return render(request, "inventory/repack_label.html", {
+        "product": product, "img": img, "count": count, "labels": labels,
+        "packed": packed, "by": (g.get("by") or "").strip()[:12], "note": (g.get("note") or "").strip()[:80],
+        "company": CompanySettings.get(),
+    })
+
+
+@module_required("inventory")
 def product_labels(request):
     """Printable 2" x 1" Code 128 labels for SKUs and/or bin locations."""
     import base64

@@ -1933,3 +1933,22 @@ class HideMarketColumnTests(TestCase):
         prev = self.client.get("/inventory/stock-list/preview/", {"market": "0", "refresh": "0", "price_pct": "90"}).content.decode()
         self.assertIn("market=0", prev)
         self.assertIn("The market column is hidden on them.", prev)
+
+
+class RepackLabelTests(TestCase):
+    def test_form_then_labels(self):
+        from django.contrib.auth.models import User
+        from inventory.models import Brand
+        self.client.force_login(User.objects.create_superuser("rp", password="x"))
+        p = make_product("196214112544", name="SV Prismatic Evolutions Booster Bundle", upc="196214112544", brand=Brand.objects.create(name="Pokemon"))
+        StockAdjustment.create_and_apply(product=p, qty_delta=40, reason="opening", unit_cost=Decimal("40"))
+        html = self.client.get(f"/inventory/{p.pk}/repack-label/").content.decode()
+        self.assertIn("Units in this box", html)
+        html = self.client.get(f"/inventory/{p.pk}/repack-label/", {"count": "12", "boxes": "3", "by": "RC", "note": "from RCV-89"}).content.decode()
+        self.assertEqual(html.count('class="label"'), 3)
+        self.assertIn(">12<", html); self.assertIn("1<span", html); self.assertIn("/3</span>", html)
+        self.assertIn("data:image/png;base64", html)
+        self.assertIn("REPACK", html); self.assertIn("from RCV-89", html); self.assertIn("· RC", html)
+        self.assertIn("size: 6in 4in", html)
+        self.assertNotIn("40.00", html)                        # never cost
+        self.assertIn("📦 Repack label", self.client.get(f"/inventory/{p.pk}/").content.decode())

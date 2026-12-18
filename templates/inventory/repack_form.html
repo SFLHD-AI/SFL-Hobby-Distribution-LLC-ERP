@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Repack label — {{ product.sku }}{% endblock %}
+{% block content %}
+<h1 class="page-title mb-1">Repack label</h1>
+<p class="text-sm text-slate-500 mb-4"><b>{{ product.sku }}</b> — {{ product.name }}. A 4″×6″ landscape label for a box you packed yourself: name, SKU barcode, how many are inside, box n of N, packed date. No cost, no price.</p>
+<form method="get" target="_blank" class="card-pad grid sm:grid-cols-2 lg:grid-cols-4 gap-4 field-inline max-w-4xl">
+  <div><label class="text-xs text-slate-500 block mb-1">Units in this box *</label><input type="number" name="count" min="1" required autofocus class="w-full text-lg" placeholder="e.g. 12"></div>
+  <div><label class="text-xs text-slate-500 block mb-1">How many boxes (labels)</label><input type="number" name="boxes" min="1" max="200" value="1" class="w-full"></div>
+  <div><label class="text-xs text-slate-500 block mb-1">Packed on</label><input type="date" name="date" value="{{ today|date:'Y-m-d' }}" class="w-full"></div>
+  <div><label class="text-xs text-slate-500 block mb-1">Packed by (initials)</label><input type="text" name="by" maxlength="12" class="w-full" placeholder="RC"></div>
+  <div class="sm:col-span-2 lg:col-span-3"><label class="text-xs text-slate-500 block mb-1">Note <span class="text-slate-400">(optional — e.g. “from RCV-89”, “mixed print runs”)</span></label><input type="text" name="note" maxlength="80" class="w-full"></div>
+  <div class="flex items-end"><button class="btn-primary w-full justify-center">🖨 Make labels</button></div>
+</form>
+<p class="text-xs text-slate-500 mt-3 max-w-4xl">Each box prints on its own 4×6 page. In the print dialog pick the thermal printer, paper <b>4 x 6 in</b>, orientation <b>landscape</b>, margins <b>none</b>, scale <b>100%</b>.</p>
+{% endblock %}

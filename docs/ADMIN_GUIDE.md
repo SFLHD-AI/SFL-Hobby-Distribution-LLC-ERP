@@ -431,6 +431,18 @@ what you feed to Pirate Ship / ShipStation / uShip quotes.
   is on the Receiving list and the Unpaid bills report. Match the bank
   transaction later if you want the exact date and account.
 
+## Repack labels (your own case packs)
+
+When you pack loose boxes into a fresh carton to sell as one unit, open the
+product and click **📦 Repack label**. Enter how many are inside, how many
+cartons you packed (one label each), the date, your initials and an
+optional note (e.g. the RCV they came from). Each label is a 4″×6″
+landscape page for the thermal printer: product name, brand / category /
+bin, the count in a big box, the SKU barcode (scans into orders, picking
+and receiving like any SKU), UPC, box n of N, a REPACK tag with date and
+initials. No cost or price. Print dialog: 4 x 6 in, landscape, no margins,
+100%.
+
 ## Stock list PDF for customers
 
 On Inventory, tick the products (or none for everything), choose the
