@@ -432,7 +432,19 @@ def _stock_list_build(g, allow_refresh=True):
         p.can_price_vs_singles = bool(p.case_market_from_units)
         p.price_vs_singles = p.can_price_vs_singles and str(p.pk) in singles
         p.price_basis = p.case_market_from_units if p.price_vs_singles else p.market_price
-        p.list_price = price_from_market(p.price_basis, price_pct, round_to, round_dir) if price_pct > 0 else None
+        p.auto_price = price_from_market(p.price_basis, price_pct, round_to, round_dir) if price_pct > 0 else None
+        p.list_price = p.auto_price
+        # a price typed on the preview page wins over the % of market
+        p.price_overridden = False
+        raw = (g.get(f"px_{p.pk}") or "").replace("$", "").replace(",", "").strip()
+        if raw:
+            try:
+                manual = Decimal(raw).quantize(Decimal("0.01"))
+                if manual > 0:
+                    p.list_price = manual
+                    p.price_overridden = p.auto_price is None or manual != p.auto_price
+            except InvalidOperation:
+                pass
         if p.list_price is not None:
             p.margin_unit = (p.list_price - p.avg_cost).quantize(Decimal("0.01"))
             p.margin_pct = ((p.list_price - p.avg_cost) / p.list_price * 100).quantize(Decimal("0.1")) if p.list_price else None
@@ -456,6 +468,7 @@ def _stock_list_build(g, allow_refresh=True):
         "price_pct": price_pct, "round_to": round_to, "round_dir": round_dir, "round_words": round_words,
         "hide_zero": hide_zero, "refresh": refresh, "ids": ids, "singles": sorted(singles),
         "n_vs_singles": sum(1 for p in products if p.price_vs_singles),
+        "n_manual": sum(1 for p in products if p.price_overridden),
         # owner-only totals for the preview (never rendered in the PDF)
         "total_cost": sum((p.avg_cost * p.qty_on_hand for p in products), Decimal("0")).quantize(Decimal("0.01")),
         "total_at_price": sum((p.list_price * p.qty_on_hand for p in priced), Decimal("0")).quantize(Decimal("0.01")),
@@ -483,6 +496,12 @@ def stock_list_preview(request):
     keep["market"] = "1" if ctx["show_market"] else "0"
     ctx["pdf_query"] = keep.urlencode()
     ctx["pdf_query_noprice"] = (lambda q: (q.__setitem__("show_price", "0"), q.urlencode())[1])(keep.copy())
+    # same page with every typed price dropped (back to % of market)
+    reset = g.copy()
+    for k in [k for k in reset.keys() if k.startswith("px_")]:
+        del reset[k]
+    reset["refresh"] = "0"
+    ctx["reset_query"] = reset.urlencode()
     ctx["filters_query"] = "&".join(f"{k}={v}" for k, v in g.items() if k in ("q", "category", "brand", "active", "in_stock", "low") and v)
     return render(request, "inventory/stock_list_preview.html", ctx)
 

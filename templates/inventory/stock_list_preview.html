@@ -20,14 +20,15 @@
   <label class="text-sm inline-flex items-center gap-1.5"><input type="checkbox" name="refresh" value="1" {% if refresh %}checked{% endif %} class="rounded"> refresh market again</label>
   <label class="text-sm inline-flex items-center gap-1.5" title="Leave the TCGplayer market column off the customer PDF (prices can still be based on it)"><input type="checkbox" name="market" value="{% if show_market %}1{% else %}0{% endif %}" {% if show_market %}checked{% endif %} class="rounded" onchange="this.value=this.checked?'1':'0'; this.checked=true; this.form.submit()"> show market column on PDF</label>
   <button class="btn-secondary">↻ Recalculate</button>
+  <span class="text-xs text-slate-500 basis-full">Prices: type over any price in the <b>Price</b> column to set it by hand; margins update as you type and the PDF uses what you typed. Clear the box to go back to the % of market.{% if n_manual %} <b>{{ n_manual }}</b> set by hand · <a href="{% url 'stock_list_preview' %}?{{ reset_query }}" class="text-indigo-600 hover:underline">reset all to % of market</a>{% endif %}</span>
   <span class="text-xs text-slate-500 basis-full">Cases: tick <b>vs singles</b> on a row to price that case against its single box's TCGplayer price × case qty instead of the case's own market. Recalculate applies it.</span>
 </form>
 
 <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
   <div class="stat"><p class="lbl">Items</p><p class="val">{{ rows|length }}</p><p class="text-xs text-slate-500">{{ total_units|intcomma }} units{% if n_unpriced %} · {{ n_unpriced }} without a market price{% endif %}</p></div>
   <div class="stat"><p class="lbl">On hand at your cost</p><p class="val !text-xl">${{ total_cost|floatformat:2|intcomma }}</p></div>
-  <div class="stat"><p class="lbl">At these prices</p><p class="val !text-xl">${{ total_at_price|floatformat:2|intcomma }}</p><p class="text-xs text-slate-500">priced items only</p></div>
-  <div class="stat"><p class="lbl">Margin if it all sold</p>{% with m=total_at_price|add:0 %}<p class="val !text-xl {% if total_at_price < priced_cost %}text-red-600{% else %}text-emerald-700{% endif %}">${{ total_at_price|floatformat:2|intcomma }}</p>{% endwith %}<p class="text-xs text-slate-500" id="marginNote">vs ${{ priced_cost|floatformat:2|intcomma }} cost on those items</p></div>
+  <div class="stat"><p class="lbl">At these prices</p><p class="val !text-xl" id="totAtPrice">${{ total_at_price|floatformat:2|intcomma }}</p><p class="text-xs text-slate-500">priced items only</p></div>
+  <div class="stat"><p class="lbl">Margin if it all sold</p>{% with m=total_at_price|add:0 %}<p class="val !text-xl {% if total_at_price < priced_cost %}text-red-600{% else %}text-emerald-700{% endif %}" id="totMargin" data-priced-cost="{{ priced_cost|floatformat:2 }}">${{ total_at_price|floatformat:2|intcomma }}</p>{% endwith %}<p class="text-xs text-slate-500" id="marginNote">vs ${{ priced_cost|floatformat:2|intcomma }} cost on those items</p></div>
 </div>
 
 <div class="card overflow-x-auto">
@@ -44,8 +45,11 @@
         <td class="num">{% if p.price_vs_singles %}${{ p.case_market_from_units|floatformat:2|intcomma }}<div class="text-[10px] text-slate-400">${{ p.unit_market_price|floatformat:2 }} × {{ p.case_pack_qty }}{% if p.market_price %} · case mkt ${{ p.market_price|floatformat:2|intcomma }}{% endif %}</div>
             {% elif p.market_price %}${{ p.market_price|floatformat:2|intcomma }}{% if p.can_price_vs_singles %}<div class="text-[10px] text-slate-400">singles ${{ p.case_market_from_units|floatformat:2|intcomma }}</div>{% endif %}{% else %}<span class="text-slate-400">—</span>{% endif %}</td>
         <td>{% if p.can_price_vs_singles %}<input type="checkbox" name="singles" value="{{ p.pk }}" form="recalcForm" {% if p.price_vs_singles %}checked{% endif %} class="rounded" title="price against ${{ p.unit_market_price|floatformat:2 }} × {{ p.case_pack_qty }}">{% endif %}</td>
-        <td class="num font-semibold">{% if p.list_price %}${{ p.list_price|floatformat:2|intcomma }}{% else %}<span class="text-amber-700 text-xs">ask</span>{% endif %}</td>
-        <td class="num">${{ p.avg_cost|floatformat:2|intcomma }}</td>
+        <td class="num font-semibold whitespace-nowrap">
+          <span class="inline-flex items-center gap-0.5">$<input type="text" inputmode="decimal" name="px_{{ p.pk }}" form="recalcForm" value="{% if p.list_price %}{{ p.list_price|floatformat:2 }}{% endif %}" placeholder="ask" data-auto="{% if p.auto_price %}{{ p.auto_price|floatformat:2 }}{% endif %}" class="px w-24 text-right {% if p.price_overridden %}border-indigo-500 bg-indigo-50{% endif %}" title="Type a price to set it by hand; clear to use the % of market"></span>
+          <div class="text-[10px] text-slate-400 px-auto">{% if p.price_overridden %}{% if p.auto_price %}auto ${{ p.auto_price|floatformat:2|intcomma }}{% else %}no market price{% endif %}{% endif %}</div>
+        </td>
+        <td class="num" data-cost="{{ p.avg_cost|floatformat:2 }}">${{ p.avg_cost|floatformat:2|intcomma }}</td>
         <td class="num {% if p.margin_unit is not None and p.margin_unit < 0 %}text-red-600 font-semibold{% endif %}">{% if p.margin_unit is not None %}${{ p.margin_unit|floatformat:2|intcomma }}{% else %}—{% endif %}</td>
         <td class="num">{% if p.margin_pct is not None %}<span class="badge {% if p.margin_pct < 0 %}bg-red-100 text-red-700{% elif p.margin_pct < 10 %}bg-amber-100 text-amber-800{% elif p.margin_pct < 25 %}bg-sky-100 text-sky-700{% else %}bg-emerald-100 text-emerald-700{% endif %}">{{ p.margin_pct }}%</span>{% else %}—{% endif %}</td>
         <td class="num {% if p.margin_unit is not None and p.margin_unit < 0 %}text-red-600{% endif %}">{% if p.margin_unit is not None %}${{ p.margin_unit|floatformat:2|intcomma }}{% endif %}</td>
@@ -57,12 +61,55 @@
 </div>
 
 <div class="mt-4 card-pad flex flex-wrap gap-3 items-center">
-  <a href="{% url 'stock_list_pdf' %}?{{ pdf_query }}" target="_blank" class="btn-primary">📄 Make the customer PDF with these prices</a>
-  <a href="{% url 'stock_list_pdf' %}?{{ pdf_query_noprice }}" target="_blank" class="btn-secondary">📄 PDF without a price column</a>
+  <a href="{% url 'stock_list_pdf' %}?{{ pdf_query }}" target="_blank" class="btn-primary pdfLink" data-show-price="1">📄 Make the customer PDF with these prices</a>
+  <a href="{% url 'stock_list_pdf' %}?{{ pdf_query_noprice }}" target="_blank" class="btn-secondary pdfLink" data-show-price="0">📄 PDF without a price column</a>
   <span class="text-xs text-slate-500">Both PDFs use exactly this selection and the market prices on this page; neither shows your cost.{% if not show_market %} The market column is hidden on them.{% endif %}</span>
 </div>
 <script>
   document.querySelectorAll('input[name=singles]').forEach(cb => cb.addEventListener('change', () => document.getElementById('recalcForm').submit()));
+  const money = v => "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  // typing a price updates that row's margin and the totals at once (no reload)
+  function recalcRow(tr) {
+    const tds = tr.querySelectorAll("td"); if (tds.length < 10) return;
+    const qty = parseInt(tds[2].textContent, 10), cost = parseFloat(tds[6].dataset.cost);
+    const inp = tds[5].querySelector("input.px"), note = tds[5].querySelector(".px-auto");
+    const price = parseFloat((inp.value || "").replace(/[$,]/g, ""));
+    const auto = parseFloat(inp.dataset.auto);
+    const manual = inp.value.trim() !== "" && (isNaN(auto) || Math.abs(price - auto) >= 0.005);
+    inp.classList.toggle("border-indigo-500", manual); inp.classList.toggle("bg-indigo-50", manual);
+    note.textContent = manual ? (isNaN(auto) ? "no market price" : "auto " + money(auto)) : "";
+    if (isNaN(price) || price <= 0) { tds[7].textContent = "—"; tds[8].innerHTML = "—"; tds[9].textContent = ""; return; }
+    const mu = price - cost, pct = mu / price * 100;
+    tds[7].textContent = money(mu); tds[7].classList.toggle("text-red-600", mu < 0); tds[7].classList.toggle("font-semibold", mu < 0);
+    const cls = pct < 0 ? "bg-red-100 text-red-700" : pct < 10 ? "bg-amber-100 text-amber-800" : pct < 25 ? "bg-sky-100 text-sky-700" : "bg-emerald-100 text-emerald-700";
+    tds[8].innerHTML = '<span class="badge ' + cls + '">' + pct.toFixed(1) + "%</span>";
+    tds[9].textContent = money(qty * mu); tds[9].classList.toggle("text-red-600", mu < 0);
+  }
+  function recalcTotals() {
+    let at = 0, pc = 0;
+    document.querySelectorAll("tbody tr").forEach(tr => {
+      const tds = tr.querySelectorAll("td"); if (tds.length < 10) return;
+      const inp = tds[5].querySelector("input.px"); const price = parseFloat((inp.value || "").replace(/[$,]/g, ""));
+      if (isNaN(price) || price <= 0) return;
+      const qty = parseInt(tds[2].textContent, 10), cost = parseFloat(tds[6].dataset.cost);
+      at += price * qty; pc += cost * qty;
+    });
+    document.getElementById("totAtPrice").textContent = money(at);
+    const tm = document.getElementById("totMargin"); tm.textContent = money(at - pc);
+    tm.classList.toggle("text-red-600", at < pc); tm.classList.toggle("text-emerald-700", at >= pc);
+    document.getElementById("marginNote").textContent = "vs " + money(pc) + " cost on those items";
+  }
+  document.querySelectorAll("input.px").forEach(inp => {
+    inp.addEventListener("input", () => { recalcRow(inp.closest("tr")); recalcTotals(); });
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); const all = [...document.querySelectorAll("input.px")]; const n = all[all.indexOf(inp) + 1]; if (n) { n.focus(); n.select(); } } });
+  });
+  // the PDF links carry whatever is typed right now, without a reload
+  document.querySelectorAll("a.pdfLink").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    const q = new URLSearchParams(new FormData(document.getElementById("recalcForm")));
+    q.set("refresh", "0"); q.set("show_price", a.dataset.showPrice);
+    window.open(a.pathname + "?" + q.toString(), "_blank");
+  }));
   // "Margin on hand" per row = margin/unit × on hand; computed here to keep the template simple
   document.querySelectorAll("tbody tr").forEach(tr => {
     const tds = tr.querySelectorAll("td"); if (tds.length < 10) return;

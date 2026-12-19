@@ -1827,7 +1827,7 @@ class StockListPreviewTests(TestCase):
         StockAdjustment.create_and_apply(product=a, qty_delta=3, reason="opening", unit_cost=Decimal("62.50"))
         html = self.client.get("/inventory/stock-list/preview/", {"refresh": "0", "price_pct": "90", "round_to": "1", "round_dir": "up"}).content.decode()
         self.assertIn("your eyes only", html)
-        self.assertIn("$100.00", html)              # price
+        self.assertIn('value="100.00"', html)        # price (editable box)
         self.assertIn("$62.50", html)               # cost (owner view)
         self.assertIn("$37.50", html)               # margin per unit
         self.assertIn("37.5%", html)                # margin %
@@ -1839,6 +1839,31 @@ class StockListPreviewTests(TestCase):
         with patch("core.pdf.render_pdf", side_effect=render):
             pdf = self.client.get("/inventory/stock-list.pdf?" + m.group(1).replace("&amp;", "&")).content.decode()
         self.assertIn("$100.00", pdf); self.assertNotIn("62.50", pdf)
+
+    def test_manual_price_overrides_percent_and_reaches_pdf(self):
+        from django.contrib.auth.models import User
+        from unittest.mock import patch
+        from inventory.models import Category
+        self.client.force_login(User.objects.create_superuser("prev2", password="x"))
+        sealed = Category.objects.create(name="Sealed TCG Product")
+        a = make_product("PV-A", name="Box A", category=sealed, tcgplayer_id=1, market_price=Decimal("111.00"))
+        b = make_product("PV-B", name="Box B (no market)", category=sealed)
+        for p in (a, b):
+            StockAdjustment.create_and_apply(product=p, qty_delta=2, reason="opening", unit_cost=Decimal("60"))
+        q = {"refresh": "0", "price_pct": "90", "round_to": "1", "round_dir": "up", f"px_{a.pk}": "$95.50", f"px_{b.pk}": "80"}
+        html = self.client.get("/inventory/stock-list/preview/", q).content.decode()
+        self.assertIn('value="95.50"', html); self.assertIn("auto $100.00", html)       # typed beats the 90% figure
+        self.assertIn('value="80.00"', html); self.assertIn("no market price", html)   # a price for an item with no market
+        self.assertIn("$35.50", html)                                                   # margin on the typed price
+        self.assertIn("2</b> set by hand", html); self.assertIn("reset all to % of market", html)
+        self.assertIn(f"px_{a.pk}=%2495.50", html)                                      # PDF link carries the typed prices
+        # junk and zero are ignored → back to the auto price
+        html = self.client.get("/inventory/stock-list/preview/", {**q, f"px_{a.pk}": "abc", f"px_{b.pk}": "0"}).content.decode()
+        self.assertIn('value="100.00"', html); self.assertNotIn("set by hand", html)
+        render = lambda t, c, base_url=None: __import__("django.template.loader", fromlist=["render_to_string"]).render_to_string(t, c).encode()
+        with patch("core.pdf.render_pdf", side_effect=render):
+            pdf = self.client.get("/inventory/stock-list.pdf", {**q, "show_price": "1"}).content.decode()
+        self.assertIn("$95.50", pdf); self.assertIn("$80.00", pdf); self.assertNotIn("60.00", pdf); self.assertNotIn("auto", pdf)
 
 
 class TradepostIncomingSummaryTests(TestCase):
@@ -1900,9 +1925,9 @@ class PriceCaseVsSinglesTests(TestCase):
         base = {"refresh": "0", "price_pct": "90", "round_to": "1", "round_dir": "nearest"}
         html = self.client.get("/inventory/stock-list/preview/", base).content.decode()
         self.assertIn('name="singles" value="%d"' % case.pk, html)
-        self.assertIn("$1,530.00", html)                      # 90% of the case market 1700
+        self.assertIn('value="1530.00"', html)                      # 90% of the case market 1700
         html = self.client.get("/inventory/stock-list/preview/", {**base, "singles": [str(case.pk)]}).content.decode()
-        self.assertIn("$1,728.00", html)                      # 90% of 320 × 6 = 1920
+        self.assertIn('value="1728.00"', html)                      # 90% of 320 × 6 = 1920
         self.assertIn("$320.00 × 6", html)
         m = re.search(r'href="/inventory/stock-list\.pdf\?([^"]+)"', html)
         q = m.group(1).replace("&amp;", "&")

@@ -464,6 +464,8 @@ rounding and recalculate until it looks right, then click through to the
 customer PDF (with or without the price column) — the PDF uses exactly
 that selection and those market prices, and never shows cost.
 
+**Setting prices by hand.** On the preview page every price is an editable box. Type over any of them (margins and the totals update as you type; Enter jumps to the next row) and the PDF uses what you typed. A hand-set price is highlighted, with the % of market figure shown under it; clear the box to go back to that figure. "Reset all to % of market" drops every typed price at once. Items with no market price can be given a price the same way instead of printing "ask".
+
 ## Average cost: how it is guaranteed
 
 `inventory/test_cost_integrity.py` drives every stock path through the real
