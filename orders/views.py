@@ -130,6 +130,13 @@ def po_detail(request, pk):
                                               "It releases to picking when the supplier order is received.")
                 else:
                     messages.success(request, f"{po.number} confirmed — inventory committed.")
+            elif action == "split_ship_now":
+                child = po.split_ship_now(user=request.user)
+                if child is None:
+                    messages.success(request, f"Everything was in stock — {po.number} released to picking.")
+                else:
+                    messages.success(request, f"{po.number} now holds the in-stock units and can be picked; "
+                                              f"the balance waits on {child.number}.")
             elif action == "release_preorder":
                 po.release_preorder(user=request.user)
                 messages.success(request, f"{po.number} released — stock is committed and it can be picked.")
@@ -174,8 +181,10 @@ def po_detail(request, pk):
             PurchaseOrder.PICKED):
         cert_warning = po.customer.no_cert_policy
     preorder_short = po.preorder_shortfalls() if po.awaiting_stock else []
+    ship_now = po.ship_now_split() if po.awaiting_stock else []
     return render(request, "orders/po_detail.html", {
-        "po": po, "lines": lines, "preorder_short": preorder_short,
+        "po": po, "lines": lines, "preorder_short": preorder_short, "ship_now": ship_now,
+        "can_ship_part_now": po.can_ship_part_now,
         "preorder_invoice": po.preorder_invoice if po.is_preorder else None,
         "products": Product.objects.filter(active=True),
         "show_costs": can_see_costs(request.user),

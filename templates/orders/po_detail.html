@@ -33,6 +33,7 @@
   {% if po.preorder_receipt %}Reserved from <a href="{% url 'receipt_detail' po.preorder_receipt.pk %}" class="underline">RCV-{{ po.preorder_receipt.pk }}</a>{% if po.preorder_receipt.expected_date %}, expected {{ po.preorder_receipt.expected_date|date:"M j" }}{% endif %}.{% else %}Reserved from any open supplier order.{% endif %}
   It does not touch on-hand stock and cannot be picked until the boxes arrive; it releases to picking automatically when the supplier order is marked received.
   {% if preorder_short %}Still short: {% for l, n in preorder_short %}<span class="badge bg-amber-100 text-amber-800">{{ l.product.sku }} −{{ n }}</span> {% endfor %}{% else %}<strong>Stock is on the shelf now</strong> — you can release it.{% endif %}
+  {% if can_ship_part_now %}<span class="block mt-1">In stock today: {% for l, n, w in ship_now %}{% if n %}<span class="badge bg-emerald-100 text-emerald-700">{{ l.product.sku }} {{ n }}{% if w %} of {{ l.qty_ordered }}{% endif %}</span> {% endif %}{% endfor %} — those units are held for this customer. Use <b>Ship in-stock items now</b> to send them and let the rest follow.</span>{% endif %}
   {% if preorder_invoice %}<span class="block mt-1">Invoiced ahead as <a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="underline">{{ preorder_invoice.number }}</a>{% if preorder_invoice.status == 'paid' %} (paid){% endif %}; revenue is recognized when it ships.</span>{% endif %}
 </div>
 {% endif %}
@@ -46,6 +47,10 @@
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="release_preorder">
       <button class="btn-primary">✓ Release to picking (stock is here)</button></form>
     {% else %}<span class="text-sm text-slate-500">Waiting on the supplier order…</span>{% endif %}
+    {% if can_ship_part_now and not preorder_invoice %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="split_ship_now">
+      <button class="btn-secondary" onclick="return confirm('Ship the in-stock items now? The units still coming move to a linked preorder that waits on the supplier order.')">📦 Ship in-stock items now</button></form>
+    {% endif %}
     {% if not preorder_invoice %}
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="invoice_preorder">
       <button class="btn-secondary" onclick="return confirm('Invoice this preorder now? The customer is billed today; revenue counts when it ships.')">🧾 Invoice preorder now</button></form>
@@ -87,7 +92,7 @@
       <button class="btn-secondary">↩ Create backorder for shorts</button></form>
   {% endif %}
   {% for bo in existing_backorders %}
-    <a href="{% url 'po_detail' bo.pk %}" class="badge bg-orange-100 text-orange-700 hover:underline">backorder {{ bo.number }}</a>
+    <a href="{% url 'po_detail' bo.pk %}" class="badge {% if bo.is_preorder %}bg-violet-100 text-violet-700{% else %}bg-orange-100 text-orange-700{% endif %} hover:underline">{% if bo.is_preorder %}⏳ balance waiting on stock: {% else %}backorder {% endif %}{{ bo.number }}</a>
   {% endfor %}
   {% if po.status == 'draft' or po.status == 'confirmed' or po.status == 'picking' or po.status == 'picked' %}
     <form method="post" class="ml-auto" onsubmit="return confirm('Cancel {{ po.number }}? Commitments are released.')">

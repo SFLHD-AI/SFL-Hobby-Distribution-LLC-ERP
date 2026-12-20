@@ -68,24 +68,30 @@ class PreorderBase(TestCase):
 
 
 class PreorderStockRules(PreorderBase):
-    def test_preorder_confirms_against_incoming_and_does_not_commit_on_hand(self):
+    def test_preorder_holds_the_on_hand_part_and_promises_the_rest_from_incoming(self):
         po = self.po(12)                       # 4 on hand + 10 incoming = 14 ≥ 12
         self.assertTrue(po.awaiting_stock)
+        line = po.live_lines.get()
+        self.assertEqual((line.reserved_now, line.waiting_qty), (4, 8))
         p = self.fresh()
-        self.assertEqual(p.qty_committed, 0)   # a waiting preorder commits nothing on the shelf
-        self.assertEqual(p.qty_available, 4)   # the 4 on hand are still sellable today
-        self.assertEqual(p.qty_presold, 12)
-        self.assertEqual(p.qty_incoming_free, 0)   # 10 incoming − 12 presold → floor 0
+        self.assertEqual(p.qty_committed, 4)   # the 4 on the shelf are held for this customer
+        self.assertEqual(p.qty_available, 0)   # nobody else can sell them
+        self.assertEqual(p.qty_presold, 8)     # 8 are promised from the shipment
+        self.assertEqual(p.qty_incoming_free, 2)
         self.assert_stock(4, "100.0000")       # nothing moved
         self.assertEqual(StockMovement.objects.filter(product=p).count(), 1)
+        with self.assertRaises(ValidationError):
+            self.po(1, preorder=False)         # a normal order cannot take the held units
 
     def test_preorder_refused_when_more_than_on_hand_plus_incoming(self):
         with self.assertRaises(ValidationError):
             self.po(15)                        # 4 + 10 = 14 < 15
 
-    def test_second_preorder_only_gets_the_free_incoming_units(self):
-        self.po(10)                            # takes all 10 incoming (4 on hand still free)
-        self.po(4)                             # ok: 4 on hand + 0 free incoming
+    def test_second_preorder_only_gets_the_free_units(self):
+        a = self.po(10)                        # holds the 4 on hand, promises 6 of the 10 incoming
+        self.assertEqual(a.live_lines.get().reserved_now, 4)
+        b = self.po(4)                         # ok: 4 free incoming left
+        self.assertEqual(b.live_lines.get().reserved_now, 0)
         with self.assertRaises(ValidationError):
             self.po(1)                         # nothing left to promise
 
@@ -103,7 +109,7 @@ class PreorderStockRules(PreorderBase):
         self.assert_stock(4, "100.0000")
 
     def test_release_refused_until_stock_is_really_there(self):
-        po = self.po(6)
+        po = self.po(6)                        # holds 4, waits for 2
         with self.assertRaises(ValidationError):
             po.release_preorder(user=self.user)
         self.assertEqual([(l.product.sku, n) for l, n in po.preorder_shortfalls()], [("NT-CASE", 2)])
@@ -143,24 +149,96 @@ class PreorderStockRules(PreorderBase):
         a.refresh_from_db(); b.refresh_from_db()
         self.assertIsNone(a.preorder_released_at); self.assertIsNotNone(b.preorder_released_at)
         self.assertEqual(self.fresh().qty_on_hand, 9)
-        self.assertEqual([(l.product.sku, n) for l, n in a.preorder_shortfalls()], [("NT-CASE", 5)])  # 9 − 4 committed = 5 avail
+        # a holds 4 on the shelf and waits for 6; b holds 0 and released with 4 → 9 − 4 − 4 = 1 free → short 5
+        self.assertEqual([(l.product.sku, n) for l, n in a.preorder_shortfalls()], [("NT-CASE", 5)])
         # the rest arrives on the short order → a releases
         short = self.rcv.short_orders.get()
         short.post(user=self.user)
         a.refresh_from_db()
         self.assertIsNotNone(a.preorder_released_at)
 
-    def test_cancelling_a_waiting_preorder_frees_the_incoming_units(self):
-        po = self.po(10)
-        self.assertEqual(self.fresh().qty_incoming_free, 0)
+    def test_cancelling_a_waiting_preorder_frees_held_and_incoming_units(self):
+        po = self.po(10)                       # holds 4, promises 6
+        self.assertEqual(self.fresh().qty_incoming_free, 4)
+        self.assertEqual(self.fresh().qty_available, 0)
         po.cancel(user=self.user)
         self.assertEqual(self.fresh().qty_incoming_free, 10)
+        self.assertEqual(self.fresh().qty_available, 4)
         self.assert_stock(4, "100.0000")
+
+
+class PreorderSplitTests(PreorderBase):
+    def test_split_ships_in_stock_part_now_and_balance_waits(self):
+        other = stocked_product("ETB", qty=3, cost="50.00")
+        po = PurchaseOrder.objects.create(customer=self.cust, is_preorder=True, preorder_receipt=self.rcv)
+        POLine.objects.create(po=po, product=self.p, qty_ordered=6, unit_price=D("200"))   # 4 here, 2 coming
+        POLine.objects.create(po=po, product=other, qty_ordered=2, unit_price=D("60"))     # all in stock
+        po.confirm(user=self.user)
+        self.assertTrue(po.can_ship_part_now)
+        self.assertEqual([(l.product.sku, n, w) for l, n, w in po.ship_now_split()],
+                         [("NT-CASE", 4, 2), ("ETB", 2, 0)])
+        child = po.split_ship_now(user=self.user)
+        po.refresh_from_db()
+        # original: 4 cases + 2 ETB, released, normal from here
+        self.assertFalse(po.awaiting_stock); self.assertIsNotNone(po.preorder_released_at)
+        self.assertEqual({l.product.sku: l.qty_ordered for l in po.live_lines}, {"NT-CASE": 4, "ETB": 2})
+        # child: 2 cases waiting on the same RCV, same price, no second shipping charge
+        self.assertTrue(child.awaiting_stock); self.assertEqual(child.parent_id, po.pk)
+        self.assertEqual(child.preorder_receipt_id, self.rcv.pk); self.assertFalse(child.charge_shipping)
+        cl = child.live_lines.get()
+        self.assertEqual((cl.product.sku, cl.qty_ordered, cl.unit_price, cl.reserved_now), ("NT-CASE", 2, D("200"), 0))
+        p = self.fresh()
+        self.assertEqual(p.qty_committed, 4); self.assertEqual(p.qty_presold, 2); self.assertEqual(p.qty_available, 0)
+        # ship the original today; nothing about cost changes
+        po.finalize(user=self.user)
+        self.assert_stock(0, "100.0000")
+        self.assertEqual(po.live_lines.get(product=self.p).cost_snapshot, D("100.0000"))
+        inv = Invoice.build_from_pos([po], user=self.user)
+        self.assertEqual(inv.total, D("920.00"))              # 4×200 + 2×60
+        # the shipment lands → child releases, costed at the new average (10 × 125 / 10 = 125)
+        self.rcv.post(user=self.user)
+        child.refresh_from_db()
+        self.assertIsNotNone(child.preorder_released_at)
+        self.assert_stock(10, "125.0000")
+        child.finalize(user=self.user)
+        self.assert_stock(8, "125.0000")
+        self.assertEqual(child.live_lines.get().cost_snapshot, D("125.0000"))
+
+    def test_split_refused_with_preorder_invoice_or_nothing_in_stock(self):
+        po = self.po(6)
+        Invoice.build_preorder(po, user=self.user)
+        with self.assertRaises(ValidationError):
+            po.split_ship_now(user=self.user)
+        po2 = self.po(2)                                        # all 4 on hand already held by po → 0 here
+        self.assertEqual(po2.live_lines.get().reserved_now, 0)
+        with self.assertRaises(ValidationError):
+            po2.split_ship_now(user=self.user)
+
+    def test_split_when_everything_is_in_stock_just_releases(self):
+        po = self.po(3)                                         # 3 ≤ 4 on hand: nothing waiting
+        self.assertFalse(po.can_ship_part_now)
+        self.assertIsNone(po.split_ship_now(user=self.user))
+        po.refresh_from_db(); self.assertIsNotNone(po.preorder_released_at)
+
+    def test_page_offers_the_split(self):
+        from django.test import Client
+        po = self.po(6)
+        c = Client(); c.force_login(self.user)
+        html = c.get(f"/orders/{po.pk}/").content.decode()
+        self.assertIn("Ship in-stock items now", html); self.assertIn("4 of 6", html)
+        c.post(f"/orders/{po.pk}/", {"action": "split_ship_now"})
+        po.refresh_from_db(); self.assertIsNotNone(po.preorder_released_at)
+        child = po.backorders.get()
+        html = c.get(f"/orders/{po.pk}/").content.decode()
+        self.assertIn("balance waiting on stock", html); self.assertIn(child.number, html)
 
     def test_pick_queue_hides_waiting_preorders(self):
         from django.test import Client
-        po = self.po(6)
-        normal = self.po(2, preorder=False)
+        po = self.po(6)                                        # holds all 4 on hand
+        other = stocked_product("ETB", qty=3, cost="50.00")
+        normal = PurchaseOrder.objects.create(customer=self.cust)
+        POLine.objects.create(po=normal, product=other, qty_ordered=2, unit_price=D("60"))
+        normal.confirm(user=self.user)
         c = Client(); c.force_login(self.user)
         data = c.get("/api/pick/queue/").json()
         nums = [o["number"] for o in data["orders"]]
@@ -289,6 +367,6 @@ class PreorderInvoicingAndBooks(PreorderBase):
         html = c.get(f"/invoices/{inv.pk}/").content.decode()
         self.assertIn("not yet shipped", html)
         html = c.get(f"/inventory/{self.p.pk}/").content.decode()
-        self.assertIn("6 presold", html)
+        self.assertIn("2 presold", html)                        # 4 held on the shelf, 2 promised from the shipment
         html = c.get(f"/orders/{po.pk}/edit/").content.decode()
         self.assertIn("Preorder", html)

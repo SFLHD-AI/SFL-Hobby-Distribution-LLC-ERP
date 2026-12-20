@@ -98,13 +98,12 @@ def _money_widgets(user, today):
             inc_value += r.landed_total
         inc_value = inc_value.quantize(Decimal("0.01"))
         from orders.models import POLine, PurchaseOrder
-        presold_units = (POLine.objects.filter(
+        waiting_lines = list(POLine.objects.filter(
             is_deleted=False, po__is_deleted=False, po__is_preorder=True,
-            po__status=PurchaseOrder.CONFIRMED, po__preorder_released_at__isnull=True)
-            .aggregate(t=models.Sum("qty_ordered"))["t"] or 0)
-        presold_value = sum((l.line_total for l in POLine.objects.filter(
-            is_deleted=False, po__is_deleted=False, po__is_preorder=True,
-            po__status=PurchaseOrder.CONFIRMED, po__preorder_released_at__isnull=True)), Decimal("0"))
+            po__status=PurchaseOrder.CONFIRMED, po__preorder_released_at__isnull=True))
+        presold_units = sum(l.waiting_qty for l in waiting_lines)
+        presold_value = sum((l.line_total * l.waiting_qty / l.qty_ordered for l in waiting_lines if l.qty_ordered),
+                            Decimal("0"))
 
         snaps = {CASH: dashboard_snapshot(CASH, today),
                  ACCRUAL: dashboard_snapshot(ACCRUAL, today)}

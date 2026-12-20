@@ -175,9 +175,74 @@ class PurchaseOrder(SoftDeleteModel):
         out = []
         for line in self.live_lines.select_related("product"):
             avail = line.product.qty_available
-            if line.qty_ordered > avail:
-                out.append((line, line.qty_ordered - avail))
+            if line.waiting_qty > avail:
+                out.append((line, line.waiting_qty - avail))
         return out
+
+    def ship_now_split(self):
+        """[(line, now_qty, wait_qty)] for a waiting preorder: what could ship
+        today (held units + free stock) and what is still coming."""
+        out = []
+        for line in self.live_lines.select_related("product"):
+            avail = max(line.product.qty_available, 0)
+            now = min(line.qty_ordered, line.reserved_now + avail)
+            out.append((line, now, line.qty_ordered - now))
+        return out
+
+    @property
+    def can_ship_part_now(self):
+        if not self.awaiting_stock:
+            return False
+        split = self.ship_now_split()
+        return any(n > 0 for _, n, _ in split) and any(w > 0 for _, _, w in split)
+
+    def split_ship_now(self, user=None):
+        """Ship the in-stock part of a waiting preorder today: the lines (or
+        parts of lines) still coming move to a linked child preorder waiting
+        on the same supplier order; this order keeps the units on the shelf
+        and is released. Refused once a preorder invoice exists, so nothing is
+        billed twice."""
+        if not self.awaiting_stock:
+            raise ValidationError(f"{self.number} is not a preorder waiting on stock.")
+        if self.preorder_invoice is not None:
+            raise ValidationError(
+                f"{self.number} was invoiced as one preorder ({self.preorder_invoice.number}). "
+                "Void that invoice first, then split; each part is invoiced on its own.")
+        split = self.ship_now_split()
+        if not any(n > 0 for _, n, _ in split):
+            raise ValidationError("Nothing on this order is in stock yet.")
+        if not any(w > 0 for _, _, w in split):
+            self.release_preorder(user=user)      # everything is here: just release
+            return None
+        with transaction.atomic():
+            child = PurchaseOrder.objects.create(
+                customer=self.customer, ship_to=self.ship_to, parent=self,
+                priority=self.priority, created_by=user if getattr(user, "is_authenticated", False) else None,
+                charge_shipping=False, shipping_charge=Decimal("0"),
+                charge_tax=self.charge_tax, tax_rate=self.tax_rate,
+                order_discount_pct=self.order_discount_pct,
+                customer_po_ref=self.customer_po_ref, local_delivery=self.local_delivery,
+                is_preorder=True, preorder_receipt=self.preorder_receipt,
+                status=self.CONFIRMED, confirmed_at=timezone.now(),
+                notes=f"Preorder balance of {self.number} (ships when stock arrives)")
+            for line, now, wait in split:
+                if wait > 0:
+                    POLine.objects.create(
+                        po=child, product=line.product, description=line.description,
+                        qty_ordered=wait, unit_price=line.unit_price,
+                        discount_pct=line.discount_pct, preorder_reserved=0)
+                if now <= 0:
+                    line.delete(user=user)
+                elif now != line.qty_ordered or line.preorder_reserved != now:
+                    line.qty_ordered = now
+                    line.preorder_reserved = now
+                    line.save(update_fields=["qty_ordered", "preorder_reserved"])
+            self.preorder_released_at = timezone.now()
+            self.save(update_fields=["preorder_released_at"])
+            log_activity(user, "preorder_split", self,
+                         note=f"In-stock part ships now; balance moved to {child.number}")
+            log_activity(user, "preorder_split", child, note=f"Waiting balance of {self.number}")
+            return child
 
     @property
     def can_release(self):
@@ -256,6 +321,9 @@ class PurchaseOrder(SoftDeleteModel):
                             f"can be promised ({max(avail, 0)} available now, {product.qty_incoming} on open "
                             f"supplier orders, {product.qty_presold} already presold). "
                             "Log the supplier order first or reduce the line.")
+                    # hold what is on the shelf now for this customer
+                    line.preorder_reserved = min(line.qty_ordered, max(avail, 0))
+                    line.save(update_fields=["preorder_reserved"])
                     continue
                 if line.qty_ordered > avail:
                     raise ValidationError(
@@ -450,6 +518,10 @@ class POLine(SoftDeleteModel):
     short_reason = models.CharField(max_length=12, choices=SHORT_REASONS, blank=True)
     short_note = models.CharField(max_length=250, blank=True)
     backordered_qty = models.PositiveIntegerField(default=0)
+    # Preorders: units of this line that were on the shelf when the order was
+    # confirmed. They are committed right away so nobody else sells them; the
+    # rest of the line waits for the supplier order.
+    preorder_reserved = models.PositiveIntegerField(default=0)
 
     # Snapshotted at finalization — this is the COGS basis forever
     cost_snapshot = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
@@ -466,6 +538,16 @@ class POLine(SoftDeleteModel):
         if self.discount_pct:
             gross = gross * (Decimal("100") - self.discount_pct) / Decimal("100")
         return gross.quantize(CENTS, ROUND_HALF_UP)
+
+    @property
+    def reserved_now(self):
+        """Units of a waiting preorder line already held on the shelf."""
+        return min(self.preorder_reserved, self.qty_ordered)
+
+    @property
+    def waiting_qty(self):
+        """Units of a waiting preorder line still coming from the supplier."""
+        return self.qty_ordered - self.reserved_now
 
     @property
     def fulfilled_qty(self):

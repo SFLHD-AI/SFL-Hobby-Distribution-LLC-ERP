@@ -134,26 +134,25 @@ class Product(SoftDeleteModel):
     def qty_committed(self):
         """Units on open customer POs not yet finalized."""
         from orders.models import POLine, PurchaseOrder
-        agg = (POLine.objects
-               .filter(product=self, is_deleted=False,
-                       po__is_deleted=False,
-                       po__status__in=PurchaseOrder.COMMITTED_STATUSES)
-               # a preorder waiting on stock reserves INCOMING units, not these
-               .exclude(po__is_preorder=True, po__status=PurchaseOrder.CONFIRMED,
-                        po__preorder_released_at__isnull=True)
-               .aggregate(total=models.Sum("qty_ordered")))
-        return agg["total"] or 0
+        waiting = models.Q(po__is_preorder=True, po__status=PurchaseOrder.CONFIRMED,
+                           po__preorder_released_at__isnull=True)
+        base = POLine.objects.filter(product=self, is_deleted=False, po__is_deleted=False,
+                                     po__status__in=PurchaseOrder.COMMITTED_STATUSES)
+        normal = base.exclude(waiting).aggregate(total=models.Sum("qty_ordered"))["total"] or 0
+        # a preorder waiting on stock commits only the units it is holding on the
+        # shelf; the rest of each line is promised from INCOMING stock
+        held = sum(l.reserved_now for l in base.filter(waiting).only("qty_ordered", "preorder_reserved"))
+        return normal + held
 
     @property
     def qty_presold(self):
-        """Units promised on confirmed preorders that are still waiting on stock."""
+        """Units promised from INCOMING stock on confirmed preorders still waiting
+        (the part of each line not already held on the shelf)."""
         from orders.models import POLine, PurchaseOrder
-        agg = (POLine.objects
-               .filter(product=self, is_deleted=False, po__is_deleted=False,
-                       po__is_preorder=True, po__status=PurchaseOrder.CONFIRMED,
-                       po__preorder_released_at__isnull=True)
-               .aggregate(total=models.Sum("qty_ordered")))
-        return agg["total"] or 0
+        lines = POLine.objects.filter(product=self, is_deleted=False, po__is_deleted=False,
+                                      po__is_preorder=True, po__status=PurchaseOrder.CONFIRMED,
+                                      po__preorder_released_at__isnull=True)
+        return sum(l.waiting_qty for l in lines.only("qty_ordered", "preorder_reserved"))
 
     @property
     def qty_incoming_free(self):
