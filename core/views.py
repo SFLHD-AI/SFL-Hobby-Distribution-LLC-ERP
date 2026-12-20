@@ -97,6 +97,14 @@ def _money_widgets(user, today):
             inc_units += sum(l.qty for l in lines)
             inc_value += r.landed_total
         inc_value = inc_value.quantize(Decimal("0.01"))
+        from orders.models import POLine, PurchaseOrder
+        presold_units = (POLine.objects.filter(
+            is_deleted=False, po__is_deleted=False, po__is_preorder=True,
+            po__status=PurchaseOrder.CONFIRMED, po__preorder_released_at__isnull=True)
+            .aggregate(t=models.Sum("qty_ordered"))["t"] or 0)
+        presold_value = sum((l.line_total for l in POLine.objects.filter(
+            is_deleted=False, po__is_deleted=False, po__is_preorder=True,
+            po__status=PurchaseOrder.CONFIRMED, po__preorder_released_at__isnull=True)), Decimal("0"))
 
         snaps = {CASH: dashboard_snapshot(CASH, today),
                  ACCRUAL: dashboard_snapshot(ACCRUAL, today)}
@@ -106,6 +114,7 @@ def _money_widgets(user, today):
             "accounts": rows, "cash": cash, "cards": cards, "net": cash - cards,
             "inventory_value": inv_value, "inventory_units": inv_units,
             "incoming_value": inc_value, "incoming_units": int(inc_units), "incoming_orders": inc_orders,
+            "presold_units": int(presold_units), "presold_value": presold_value.quantize(Decimal("0.01")),
             "basis": default_basis, "other_basis": other_basis,
             "basis_label": "cash" if default_basis == CASH else "accrual",
             "other_label": "cash" if other_basis == CASH else "accrual",
@@ -130,15 +139,16 @@ def dashboard(request):
     month_start = today.replace(day=1)
 
     invoices = Invoice.objects.filter(is_deleted=False).exclude(status=Invoice.VOID)
-    today_revenue = invoices.filter(date=today).aggregate(t=models.Sum("total"))["t"] or 0
-    mtd_revenue = invoices.filter(date__gte=month_start).aggregate(t=models.Sum("total"))["t"] or 0
+    today_revenue = invoices.filter(revenue_date=today).aggregate(t=models.Sum("total"))["t"] or 0
+    mtd_revenue = invoices.filter(revenue_date__gte=month_start).aggregate(t=models.Sum("total"))["t"] or 0
 
     open_pos = (PurchaseOrder.objects.filter(is_deleted=False,
                                              status__in=PurchaseOrder.OPEN_STATUSES)
                 .values("status").annotate(n=models.Count("id")))
     status_counts = {r["status"]: r["n"] for r in open_pos}
     pick_queue = PurchaseOrder.objects.filter(
-        is_deleted=False, status__in=[PurchaseOrder.CONFIRMED, PurchaseOrder.PICKING]).count()
+        is_deleted=False, status__in=[PurchaseOrder.CONFIRMED, PurchaseOrder.PICKING]).exclude(
+        is_preorder=True, status=PurchaseOrder.CONFIRMED, preorder_released_at__isnull=True).count()
 
     low_stock = [p for p in Product.objects.filter(active=True)
                               .select_related("brand")

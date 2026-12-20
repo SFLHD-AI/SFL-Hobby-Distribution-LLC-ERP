@@ -29,7 +29,7 @@
     <tbody>
     {% for i in invoices %}
       <tr>
-        <td><a class="text-indigo-600 font-medium hover:underline" href="{% url 'invoice_detail' i.pk %}">{{ i.number }}</a></td>
+        <td><a class="text-indigo-600 font-medium hover:underline" href="{% url 'invoice_detail' i.pk %}">{{ i.number }}</a>{% if i.awaiting_fulfilment %} <span class="badge bg-violet-100 text-violet-700">⏳ preorder</span>{% endif %}</td>
         <td>{{ i.customer.business_name }}</td>
         <td class="text-slate-500">{{ i.date|date:"M j, Y" }}</td>
         <td class="{% if i.is_overdue %}text-red-600 font-semibold{% else %}text-slate-500{% endif %}">{{ i.due_date|date:"M j, Y" }}</td>

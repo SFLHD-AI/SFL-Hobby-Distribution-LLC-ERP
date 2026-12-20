@@ -1290,12 +1290,22 @@ def receipt_detail(request, pk):
             try:
                 receipt.post(user=request.user)
                 messages.success(request, "Received! Stock and average costs updated.")
+                rel = getattr(receipt, "released_preorders", [])
+                if rel:
+                    messages.info(request, "Preorders released to picking: " + ", ".join(p.number for p in rel))
             except ValidationError as e:
                 messages.error(request, "; ".join(e.messages))
             return redirect("receipt_detail", pk)
     linked_payments = (receipt.supplier_payments.filter(is_deleted=False)
                        .exclude(status="ignored").select_related("account").order_by("-date"))
+    from orders.models import PurchaseOrder
+    waiting_preorders = list(PurchaseOrder.objects.filter(
+        is_deleted=False, is_preorder=True, status=PurchaseOrder.CONFIRMED,
+        preorder_released_at__isnull=True, preorder_receipt=receipt).select_related("customer"))
+    released_preorders = list(receipt.preorders.filter(is_deleted=False, preorder_released_at__isnull=False)
+                              .select_related("customer")) if receipt.posted else []
     return render(request, "inventory/receipt_detail.html", {
+        "waiting_preorders": waiting_preorders, "released_preorders": released_preorders,
         "receipt": receipt, "line_form": line_form, "header_form": header_form,
         "bill_form": bill_form, "linked_payments": linked_payments,
         "package_form": package_form, "packages": receipt.packages.all(),

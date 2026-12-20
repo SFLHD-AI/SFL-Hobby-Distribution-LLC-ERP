@@ -62,6 +62,8 @@ def pick_queue_api(request):
     pos = (PurchaseOrder.objects
            .filter(is_deleted=False,
                    status__in=[PurchaseOrder.CONFIRMED, PurchaseOrder.PICKING])
+           # preorders still waiting on their supplier order are not pickable
+           .exclude(is_preorder=True, status=PurchaseOrder.CONFIRMED, preorder_released_at__isnull=True)
            .select_related("customer")
            .order_by("priority", "created_at"))
     return Response({"orders": [_po_payload(p) for p in pos]})

@@ -71,6 +71,17 @@ class PurchaseOrder(SoftDeleteModel):
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL,
                                related_name="backorders")
 
+    # Preorder: sold against stock that is still on an open supplier order.
+    # Until it is released, the order does NOT commit on-hand stock and cannot
+    # be picked or finalized; it reserves incoming units instead.
+    is_preorder = models.BooleanField(
+        default=False, help_text="Stock for this order is still on an open supplier order")
+    preorder_receipt = models.ForeignKey(
+        "inventory.Receipt", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="preorders", help_text="Which supplier order this is waiting on (optional)")
+    preorder_released_at = models.DateTimeField(
+        null=True, blank=True, help_text="When the stock arrived and the order became pickable")
+
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                    on_delete=models.SET_NULL, related_name="pos_created")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -152,6 +163,71 @@ class PurchaseOrder(SoftDeleteModel):
     def is_editable(self):
         return self.status in (self.DRAFT, self.CONFIRMED)
 
+    # --- preorders -------------------------------------------------------------
+    @property
+    def awaiting_stock(self):
+        """A confirmed preorder whose stock has not arrived (not yet released)."""
+        return self.is_preorder and self.status == self.CONFIRMED and self.preorder_released_at is None
+
+    def preorder_shortfalls(self):
+        """[(line, missing)] — lines that cannot be covered from on-hand stock
+        available right now (what a release would need)."""
+        out = []
+        for line in self.live_lines.select_related("product"):
+            avail = line.product.qty_available
+            if line.qty_ordered > avail:
+                out.append((line, line.qty_ordered - avail))
+        return out
+
+    @property
+    def can_release(self):
+        return self.awaiting_stock and not self.preorder_shortfalls()
+
+    def release_preorder(self, user=None):
+        """Stock is here: the order starts committing on-hand units and can be
+        picked. Refuses while any line is still short."""
+        if not self.awaiting_stock:
+            raise ValidationError(f"{self.number} is not a preorder waiting on stock.")
+        short = self.preorder_shortfalls()
+        if short:
+            raise ValidationError(
+                "Not enough stock to release yet: "
+                + ", ".join(f"{l.product.sku} short {n}" for l, n in short))
+        self.preorder_released_at = timezone.now()
+        self.save(update_fields=["preorder_released_at"])
+        log_activity(user, "preorder_released", self,
+                     note="Stock arrived — order released to picking")
+
+    @classmethod
+    def release_ready_preorders(cls, receipt=None, user=None):
+        """After a supplier order posts: release every waiting preorder whose
+        lines are now fully coverable. Orders tied to ``receipt`` go first, then
+        any 'any incoming' preorders, oldest first. Returns the released list."""
+        qs = cls.objects.filter(is_deleted=False, is_preorder=True, status=cls.CONFIRMED,
+                                preorder_released_at__isnull=True)
+        tied = set()
+        if receipt is not None:
+            tied = {receipt.pk}
+            if getattr(receipt, "parent_id", None):          # a short order fills its parent's preorders
+                tied.add(receipt.parent_id)
+        ordered = sorted(qs, key=lambda o: (0 if o.preorder_receipt_id in tied else 1,
+                                            o.confirmed_at or o.created_at))
+        released = []
+        for po in ordered:
+            if not po.preorder_shortfalls():
+                po.release_preorder(user=user)
+                released.append(po)
+        return released
+
+    @property
+    def preorder_invoice(self):
+        """The live invoice cut for this preorder ahead of shipping, if any."""
+        from invoicing.models import Invoice
+        line = (self.invoice_lines.filter(is_deleted=False, invoice__is_deleted=False,
+                                          invoice__is_preorder=True)
+                .exclude(invoice__status=Invoice.VOID).select_related("invoice").first())
+        return line.invoice if line else None
+
     # --- status transitions ----------------------------------------------------
     def _require_status(self, *allowed):
         if self.status not in allowed:
@@ -167,6 +243,20 @@ class PurchaseOrder(SoftDeleteModel):
         with transaction.atomic():
             for line in self.live_lines.select_related("product"):
                 avail = line.product.qty_available
+                if self.is_preorder:
+                    # the pool a preorder can promise from: what is free on the shelf
+                    # plus everything incoming, less what other waiting preorders
+                    # have already been promised (this order is still a draft, so
+                    # its own lines are not in qty_presold yet)
+                    product = line.product
+                    pool = max(avail, 0) + product.qty_incoming - product.qty_presold
+                    if line.qty_ordered > pool:
+                        raise ValidationError(
+                            f"{product.sku}: preordering {line.qty_ordered} but only {max(pool, 0)} "
+                            f"can be promised ({max(avail, 0)} available now, {product.qty_incoming} on open "
+                            f"supplier orders, {product.qty_presold} already presold). "
+                            "Log the supplier order first or reduce the line.")
+                    continue
                 if line.qty_ordered > avail:
                     raise ValidationError(
                         f"{line.product.sku}: ordering {line.qty_ordered} but only "
@@ -178,6 +268,8 @@ class PurchaseOrder(SoftDeleteModel):
 
     def start_picking(self, user=None):
         self._require_status(self.CONFIRMED)
+        if self.awaiting_stock:
+            raise ValidationError(f"{self.number} is a preorder still waiting on stock; it cannot be picked yet.")
         self.status = self.PICKING
         self.picking_started_at = timezone.now()
         self.save(update_fields=["status", "picking_started_at"])
@@ -204,6 +296,8 @@ class PurchaseOrder(SoftDeleteModel):
         and snapshots weighted average cost per line.
         """
         self._require_status(self.PICKED, self.CONFIRMED)
+        if self.awaiting_stock:
+            raise ValidationError(f"{self.number} is a preorder still waiting on stock; it cannot be finalized yet.")
         cert_ok = self.customer.has_valid_certificate
         if not cert_ok and self.customer.no_cert_policy == "block":
             raise ValidationError(
@@ -227,6 +321,13 @@ class PurchaseOrder(SoftDeleteModel):
             self.finalized_at = timezone.now()
             self.save(update_fields=["status", "finalized_at"])
             log_activity(user, "po_finalized", self)
+            # A preorder billed ahead of shipping: the invoice now earns its
+            # revenue and takes the real cost of the units that shipped.
+            inv = self.preorder_invoice
+            if inv is not None:
+                inv.fulfill_preorder(self, user=user)
+                self.status = self.INVOICED
+                self.save(update_fields=["status"])
 
     def unfinalize(self, user=None, reason=""):
         """
@@ -236,10 +337,15 @@ class PurchaseOrder(SoftDeleteModel):
         Confirmed if it was never picked) so it can be finalized again after
         the costs are corrected. Blocked while a live invoice references it.
         """
-        self._require_status(self.FINALIZED)
+        self._require_status(self.FINALIZED, self.INVOICED)
+        pre_inv = self.preorder_invoice
+        if self.status == self.INVOICED and pre_inv is None:
+            self._require_status(self.FINALIZED)      # a normally invoiced order: void the invoice first
         live_inv_lines = self.invoice_lines.filter(
             is_deleted=False, invoice__is_deleted=False).exclude(
             invoice__status="void")
+        if pre_inv is not None:
+            live_inv_lines = live_inv_lines.exclude(invoice=pre_inv)
         if live_inv_lines.exists():
             raise ValidationError(
                 "This order is on an invoice. Void the invoice first "
@@ -255,6 +361,8 @@ class PurchaseOrder(SoftDeleteModel):
                 if line.cost_snapshot is not None:
                     line.cost_snapshot = None
                     line.save(update_fields=["cost_snapshot"])
+            if pre_inv is not None:
+                pre_inv.unfulfill_preorder(user=user)
             self.status = self.PICKED if self.picking_started_at else self.CONFIRMED
             self.finalized_at = None
             self.save(update_fields=["status", "finalized_at"])
@@ -262,6 +370,10 @@ class PurchaseOrder(SoftDeleteModel):
 
     def cancel(self, user=None, reason=""):
         self._require_status(self.DRAFT, self.CONFIRMED, self.PICKING, self.PICKED)
+        if self.preorder_invoice is not None:
+            raise ValidationError(
+                f"{self.number} has preorder invoice {self.preorder_invoice.number}. "
+                "Void that invoice (or credit it) first, then cancel the order.")
         self.status = self.CANCELLED
         self.cancelled_at = timezone.now()
         self.save(update_fields=["status", "cancelled_at"])

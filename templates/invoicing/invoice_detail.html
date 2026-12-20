@@ -8,7 +8,8 @@
       {% elif invoice.status == 'partial' %}<span class="badge bg-amber-100 text-amber-700">Partially paid</span>
       {% elif invoice.status == 'void' %}<span class="badge bg-slate-200 text-slate-500">VOID</span>
       {% elif invoice.is_overdue %}<span class="badge bg-red-100 text-red-700">Overdue {{ invoice.days_past_due }}d</span>
-      {% else %}<span class="badge bg-sky-100 text-sky-700">Open</span>{% endif %}</h1>
+      {% else %}<span class="badge bg-sky-100 text-sky-700">Open</span>{% endif %}
+      {% if invoice.awaiting_fulfilment %}<span class="badge bg-violet-100 text-violet-700" title="Billed ahead of shipping; revenue is recognized when the order ships">⏳ Preorder — not yet shipped</span>{% elif invoice.is_preorder %}<span class="badge bg-violet-50 text-violet-600">Preorder · shipped {{ invoice.preorder_fulfilled_at|date:"M j" }}</span>{% endif %}</h1>
     <p class="text-slate-500 text-sm">
       <a href="{% url 'customer_detail' invoice.customer.pk %}" class="text-indigo-600 hover:underline">{{ invoice.customer.business_name }}</a>
       · {{ invoice.date|date:"M j, Y" }} · due {{ invoice.due_date|date:"M j, Y" }}

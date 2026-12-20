@@ -28,7 +28,7 @@
           {% if po.parent %}<span class="badge bg-orange-100 text-orange-700">B/O of {{ po.parent.number }}</span>{% endif %}</td>
         <td>{{ po.customer.business_name }}</td>
         <td class="text-slate-500">{{ po.created_at|date:"M j, Y" }}</td>
-        <td>{% include "orders/_status_badge.html" with status=po.status %}
+        <td>{% include "orders/_status_badge.html" with status=po.status %}{% if po.awaiting_stock %} <span class="badge bg-violet-100 text-violet-700" title="Preorder waiting on a supplier order">⏳ preorder</span>{% elif po.is_preorder %} <span class="badge bg-violet-50 text-violet-600">preorder</span>{% endif %}
           {% if po.status == 'shipped' or po.status == 'finalized' %}
             {% if po.billed %}<span class="badge bg-emerald-100 text-emerald-700" title="An invoice exists for this order">✓ billed</span>
             {% else %}<a href="{% url 'invoice_create' %}?po={{ po.pk }}" class="badge bg-red-100 text-red-700 hover:bg-red-200" title="No invoice yet — click to bill it">⚠ not billed</a>{% endif %}

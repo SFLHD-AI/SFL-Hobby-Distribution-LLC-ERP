@@ -44,6 +44,19 @@
   </div>
 </div>
 
+{% if waiting_preorders %}
+<div class="rounded-lg px-4 py-3 mb-4 text-sm border bg-violet-50 text-violet-900 border-violet-200">
+  <strong>{{ waiting_preorders|length }} customer preorder{{ waiting_preorders|length|pluralize }} waiting on this order:</strong>
+  {% for po in waiting_preorders %}<a href="{% url 'po_detail' po.pk %}" class="underline">{{ po.number }}</a> ({{ po.customer.business_name }}, {{ po.total_units }} unit{{ po.total_units|pluralize }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+  They release to picking automatically when you mark this received.
+</div>
+{% endif %}
+{% if released_preorders %}
+<div class="rounded-lg px-4 py-3 mb-4 text-sm border bg-emerald-50 text-emerald-900 border-emerald-200">
+  <strong>Preorders filled from this order:</strong>
+  {% for po in released_preorders %}<a href="{% url 'po_detail' po.pk %}" class="underline">{{ po.number }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+</div>
+{% endif %}
 {% if receipt.is_short %}
 <div class="rounded-lg px-4 py-3 mb-4 text-sm border bg-red-50 text-red-900 border-red-200">
   <strong>{{ receipt.total_qty }} unit{{ receipt.total_qty|pluralize }} short</strong> from

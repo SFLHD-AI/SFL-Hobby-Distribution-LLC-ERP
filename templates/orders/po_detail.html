@@ -13,7 +13,8 @@
 <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
   <div>
     <h1 class="page-title">{{ po.number }} {% include "orders/_status_badge.html" with status=po.status %}
-      {% if po.parent %}<a href="{% url 'po_detail' po.parent.pk %}" class="badge bg-orange-100 text-orange-700 hover:underline">backorder of {{ po.parent.number }}</a>{% endif %}</h1>
+      {% if po.parent %}<a href="{% url 'po_detail' po.parent.pk %}" class="badge bg-orange-100 text-orange-700 hover:underline">backorder of {{ po.parent.number }}</a>{% endif %}
+      {% if po.is_preorder %}<span class="badge bg-violet-100 text-violet-700" title="Sold against stock on an open supplier order">⏳ Preorder{% if po.awaiting_stock %} — waiting on stock{% elif po.preorder_released_at %} — stock arrived {{ po.preorder_released_at|date:"M j" }}{% endif %}</span>{% endif %}</h1>
     <p class="text-slate-500 text-sm">
       <a href="{% url 'customer_detail' po.customer.pk %}" class="text-indigo-600 hover:underline">{{ po.customer.business_name }}</a>
       · created {{ po.created_at|date:"M j, Y g:i A" }} by {{ po.created_by|default:"—" }}
@@ -26,12 +27,34 @@
   </div>
 </div>
 
+{% if po.awaiting_stock %}
+<div class="rounded-lg px-4 py-3 mb-4 text-sm border bg-violet-50 text-violet-900 border-violet-200">
+  <strong>Preorder waiting on stock.</strong>
+  {% if po.preorder_receipt %}Reserved from <a href="{% url 'receipt_detail' po.preorder_receipt.pk %}" class="underline">RCV-{{ po.preorder_receipt.pk }}</a>{% if po.preorder_receipt.expected_date %}, expected {{ po.preorder_receipt.expected_date|date:"M j" }}{% endif %}.{% else %}Reserved from any open supplier order.{% endif %}
+  It does not touch on-hand stock and cannot be picked until the boxes arrive; it releases to picking automatically when the supplier order is marked received.
+  {% if preorder_short %}Still short: {% for l, n in preorder_short %}<span class="badge bg-amber-100 text-amber-800">{{ l.product.sku }} −{{ n }}</span> {% endfor %}{% else %}<strong>Stock is on the shelf now</strong> — you can release it.{% endif %}
+  {% if preorder_invoice %}<span class="block mt-1">Invoiced ahead as <a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="underline">{{ preorder_invoice.number }}</a>{% if preorder_invoice.status == 'paid' %} (paid){% endif %}; revenue is recognized when it ships.</span>{% endif %}
+</div>
+{% endif %}
 {# --- status actions --- #}
 <div class="card-pad mb-4 flex flex-wrap items-center gap-2">
   {% if po.status == 'draft' %}
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm">
-      <button class="btn-primary">✓ Confirm order (commit inventory)</button></form>
+      <button class="btn-primary">{% if po.is_preorder %}✓ Confirm preorder (reserve incoming stock){% else %}✓ Confirm order (commit inventory){% endif %}</button></form>
+  {% elif po.awaiting_stock %}
+    {% if po.can_release %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="release_preorder">
+      <button class="btn-primary">✓ Release to picking (stock is here)</button></form>
+    {% else %}<span class="text-sm text-slate-500">Waiting on the supplier order…</span>{% endif %}
+    {% if not preorder_invoice %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="invoice_preorder">
+      <button class="btn-secondary" onclick="return confirm('Invoice this preorder now? The customer is billed today; revenue counts when it ships.')">🧾 Invoice preorder now</button></form>
+    {% else %}<a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="btn-secondary">🧾 {{ preorder_invoice.number }}</a>{% endif %}
   {% elif po.status == 'confirmed' %}
+    {% if po.is_preorder and not preorder_invoice %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="invoice_preorder">
+      <button class="btn-secondary">🧾 Invoice preorder now</button></form>
+    {% endif %}
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="start_picking">
       <button class="btn-primary">→ Send to pick queue</button></form>
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="finalize">
@@ -56,6 +79,7 @@
     </form>
     {% endif %}
   {% elif po.status == 'invoiced' %}
+    {% if preorder_invoice %}<a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="btn-secondary">🧾 {{ preorder_invoice.number }}</a>{% endif %}
     <a href="{% url 'shipment_create' po.pk %}" class="btn-secondary">✈ Ship it</a>
   {% endif %}
   {% if has_shorts and not existing_backorders %}

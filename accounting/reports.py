@@ -34,6 +34,11 @@ BRIDGE_EXPLANATIONS = {
     "Invoiced but not yet collected":
         "You sent invoices for this amount that customers have not paid yet. Accrual "
         "counts it as income now; cash basis will count it when the money arrives.",
+    "Preorders invoiced but not yet shipped":
+        "You billed customers for preorders whose boxes have not shipped yet. Cash basis "
+        "counts the money when it arrives; accrual holds it as a liability and counts the "
+        "sale on the day the order ships, so neither basis shows profit on product you "
+        "have not delivered.",
     "Customer payments not yet applied to an invoice":
         "Customers paid you money that is not matched to an invoice yet. Cash basis "
         "treats it as income already; accrual holds it as a deposit until an invoice "

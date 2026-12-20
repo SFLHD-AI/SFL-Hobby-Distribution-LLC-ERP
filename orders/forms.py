@@ -9,7 +9,8 @@ class POForm(forms.ModelForm):
         model = PurchaseOrder
         fields = ["customer", "ship_to", "priority", "customer_po_ref",
                   "order_discount_pct", "charge_shipping", "shipping_charge",
-                  "charge_tax", "tax_rate", "local_delivery", "notes", "internal_notes"]
+                  "charge_tax", "tax_rate", "local_delivery", "is_preorder", "preorder_receipt",
+                  "notes", "internal_notes"]
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 2}),
             "internal_notes": forms.Textarea(attrs={"rows": 2}),
@@ -17,6 +18,21 @@ class POForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from inventory.models import Receipt
+        self.fields["preorder_receipt"].queryset = (
+            Receipt.objects.filter(is_deleted=False, posted=False, cancelled_at__isnull=True)
+            .select_related("supplier").order_by("-id"))
+        self.fields["preorder_receipt"].required = False
+        self.fields["preorder_receipt"].empty_label = "any open supplier order"
+        self.fields["preorder_receipt"].label_from_instance = (
+            lambda r: f"RCV-{r.pk} · {r.supplier or 'supplier'}"
+                      + (f" · expected {r.expected_date:%b %-d}" if r.expected_date else "")
+                      + (f" · {r.supplier_invoice_number}" if r.supplier_invoice_number else ""))
+        # a preorder flag can only change while the order is still a draft
+        if self.instance.pk and self.instance.status != PurchaseOrder.DRAFT:
+            self.fields["is_preorder"].disabled = True
+            if not self.instance.awaiting_stock:
+                self.fields["preorder_receipt"].disabled = True
         # default tax rate from settings
         if not self.instance.pk:
             self.fields["tax_rate"].initial = CompanySettings.get().default_tax_rate

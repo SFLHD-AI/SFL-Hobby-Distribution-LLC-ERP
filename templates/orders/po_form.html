@@ -34,6 +34,12 @@
       <label class="flex items-center gap-2 text-sm font-medium">{{ form.local_delivery }}
         🚐 Local delivery — our driver delivers this order (shows on the Deliveries screen)</label>
     </div>
+    <div class="rounded-lg border border-violet-200 bg-violet-50/40 p-3">
+      <label class="flex items-center gap-2 text-sm font-medium">{{ form.is_preorder }}
+        ⏳ Preorder — the stock is still on an open supplier order</label>
+      <div class="field mt-2"><label>Waiting on</label>{{ form.preorder_receipt }}</div>
+      <p class="text-xs text-slate-500 mt-1">A preorder reserves incoming units instead of on-hand stock. It can be invoiced right away (revenue counts when it ships) and releases to picking by itself when the supplier order is marked received.</p>
+    </div>
     <div class="grid md:grid-cols-2 gap-4">
       <div class="field"><label>Notes (customer-visible)</label>{{ form.notes }}</div>
       <div class="field"><label>Internal notes</label>{{ form.internal_notes }}</div>

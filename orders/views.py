@@ -125,7 +125,19 @@ def po_detail(request, pk):
                 line.delete(user=request.user)
             elif action == "confirm":
                 po.confirm(user=request.user)
-                messages.success(request, f"{po.number} confirmed — inventory committed.")
+                if po.is_preorder:
+                    messages.success(request, f"{po.number} confirmed as a preorder — incoming stock reserved. "
+                                              "It releases to picking when the supplier order is received.")
+                else:
+                    messages.success(request, f"{po.number} confirmed — inventory committed.")
+            elif action == "release_preorder":
+                po.release_preorder(user=request.user)
+                messages.success(request, f"{po.number} released — stock is committed and it can be picked.")
+            elif action == "invoice_preorder":
+                from invoicing.models import Invoice
+                inv = Invoice.build_preorder(po, user=request.user)
+                messages.success(request, f"Preorder invoice {inv.number} created. Revenue is recognized when the order ships.")
+                return redirect("invoice_detail", inv.pk)
             elif action == "start_picking":
                 po.start_picking(user=request.user)
                 messages.success(request, "Sent to pick queue.")
@@ -161,8 +173,10 @@ def po_detail(request, pk):
             PurchaseOrder.DRAFT, PurchaseOrder.CONFIRMED, PurchaseOrder.PICKING,
             PurchaseOrder.PICKED):
         cert_warning = po.customer.no_cert_policy
+    preorder_short = po.preorder_shortfalls() if po.awaiting_stock else []
     return render(request, "orders/po_detail.html", {
-        "po": po, "lines": lines,
+        "po": po, "lines": lines, "preorder_short": preorder_short,
+        "preorder_invoice": po.preorder_invoice if po.is_preorder else None,
         "products": Product.objects.filter(active=True),
         "show_costs": can_see_costs(request.user),
         "has_shorts": has_shorts, "cert_warning": cert_warning,

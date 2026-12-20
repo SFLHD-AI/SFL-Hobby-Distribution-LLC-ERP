@@ -55,6 +55,7 @@ class AccountSubtype(models.TextChoices):
     AP_CARRIERS = "ap_carriers", "Accounts payable — carriers"
     SALES_TAX = "sales_tax", "Sales tax payable"
     CUSTOMER_DEPOSITS = "customer_deposits", "Customer deposits / unapplied payments"
+    PREORDER_DEFERRED = "preorder_deferred", "Preorders invoiced, not yet shipped"
     LOAN = "loan", "Loan / line of credit"
     OTHER_LIABILITY = "other_liability", "Other liability"
     # equity
@@ -102,6 +103,10 @@ SYSTEM_ACCOUNTS = {
     "customer_deposits": ("2300", "Customer payments not yet applied", AccountType.LIABILITY,
                           AccountSubtype.CUSTOMER_DEPOSITS,
                           "Payments received that are not applied to an invoice yet."),
+    "preorder_deferred": ("2350", "Preorders invoiced, not yet shipped", AccountType.LIABILITY,
+                          AccountSubtype.PREORDER_DEFERRED,
+                          "Preorder invoices: owed (or paid) by the customer, but the goods have not shipped, "
+                          "so the revenue is not earned yet (accrual basis only)."),
     "loans": ("2500", "Loans & lines of credit", AccountType.LIABILITY, AccountSubtype.LOAN,
               "Loan proceeds and principal repayments."),
     "opening_balance": ("3000", "Starting balances (opening balance equity)", AccountType.EQUITY, AccountSubtype.OPENING_BALANCE,

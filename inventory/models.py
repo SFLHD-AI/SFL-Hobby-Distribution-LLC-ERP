@@ -138,8 +138,27 @@ class Product(SoftDeleteModel):
                .filter(product=self, is_deleted=False,
                        po__is_deleted=False,
                        po__status__in=PurchaseOrder.COMMITTED_STATUSES)
+               # a preorder waiting on stock reserves INCOMING units, not these
+               .exclude(po__is_preorder=True, po__status=PurchaseOrder.CONFIRMED,
+                        po__preorder_released_at__isnull=True)
                .aggregate(total=models.Sum("qty_ordered")))
         return agg["total"] or 0
+
+    @property
+    def qty_presold(self):
+        """Units promised on confirmed preorders that are still waiting on stock."""
+        from orders.models import POLine, PurchaseOrder
+        agg = (POLine.objects
+               .filter(product=self, is_deleted=False, po__is_deleted=False,
+                       po__is_preorder=True, po__status=PurchaseOrder.CONFIRMED,
+                       po__preorder_released_at__isnull=True)
+               .aggregate(total=models.Sum("qty_ordered")))
+        return agg["total"] or 0
+
+    @property
+    def qty_incoming_free(self):
+        """Incoming units not yet promised to a preorder (never negative)."""
+        return max(self.qty_incoming - self.qty_presold, 0)
 
     @property
     def qty_available(self):
@@ -183,8 +202,10 @@ class Product(SoftDeleteModel):
         blended = None
         if qty:
             blended = ((Decimal(on_hand) * self.avg_cost + cost) / Decimal(on_hand + qty)).quantize(FOURPLACES, ROUND_HALF_UP)
+        presold = self.qty_presold if qty else 0
         return {"qty": qty, "cost": cost, "avg_cost": avg, "blended_avg": blended,
-                "orders": len(orders), "next_eta": next_eta}
+                "orders": len(orders), "next_eta": next_eta,
+                "presold": presold, "free": max(qty - presold, 0)}
 
     @property
     def qty_incoming(self):
@@ -910,6 +931,9 @@ class Receipt(SoftDeleteModel):
                 status="DELIVERED", detail="Marked received", event_at=self.posted_at,
                 eta=self.expected_date, error="")
             log_activity(user, "post", self, note=f"Posted receipt, {len(lines)} lines")
+            # preorders waiting on these boxes can now be picked
+            from orders.models import PurchaseOrder
+            self.released_preorders = PurchaseOrder.release_ready_preorders(receipt=self, user=user)
 
 
 class ReceiptPackage(models.Model):

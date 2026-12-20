@@ -788,3 +788,13 @@ happens without a valid cert: **charge tax** or **block finalization**.
   every transaction review.
 - Nightly `backup_db` keeps 14 compressed database backups.
 - Global search (top bar) finds SKUs, customers, PO/invoice/tracking numbers.
+
+## Preorders (selling stock that is still on a supplier order)
+
+Tick **Preorder** on a new order and, optionally, pick the supplier order (RCV) it is waiting on. Confirming a preorder reserves incoming units instead of on-hand stock: the check is on-hand available + units on open supplier orders − units already promised to other preorders. The order shows a violet **Preorder — waiting on stock** badge, does not count against on-hand availability, and stays out of the pick queue.
+
+* **Invoice preorder now** on the order bills the customer today at the order's prices. The invoice carries a "Preorder — not yet shipped" badge (and a line on the PDF). On the cash books the payment counts when it arrives, as the tax rules want. On the accrual books the amount sits in **Preorders invoiced, not yet shipped** (a liability) and becomes sales on the day the order ships, so Equity and profit never include product you have not delivered. Profit reports and the dashboard revenue tiles use that ship date.
+* **Release.** When the supplier order is marked received, every waiting preorder whose lines are now on the shelf releases automatically (orders tied to that RCV first, then oldest). From then on it commits stock and can be picked and finalized like any order. If stock arrives another way, the order page offers **Release to picking** once the units are there. Finalizing snapshots the real average cost onto the order and onto the preorder invoice, so COGS and margin are exact.
+* A short shipment releases only the preorders that fit; the rest wait for the short order.
+* The product page's Incoming tile and the dashboard's Incoming inventory tile show how many incoming units are **presold**. The RCV page lists the customer preorders waiting on it.
+* A preorder with an invoice cannot be cancelled until that invoice is voided; voiding frees the reserved units again. Un-finalize puts the stock back and defers the invoice's revenue again.

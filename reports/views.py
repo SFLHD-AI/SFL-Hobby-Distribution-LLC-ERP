@@ -108,10 +108,10 @@ def inventory_valuation(request):
 @costs_required
 def pnl(request):
     start, end = _period(request)
-    invoices = (Invoice.objects.filter(is_deleted=False, date__gte=start,
-                                       date__lte=end)
+    invoices = (Invoice.objects.filter(is_deleted=False, revenue_date__gte=start,
+                                       revenue_date__lte=end)
                 .exclude(status=Invoice.VOID)
-                .exclude(is_ar_adjustment=True))   # balance transfers ≠ revenue
+                .exclude(is_ar_adjustment=True))   # balance transfers ≠ revenue; unshipped preorders have no revenue_date
     revenue_merch = sum((i.subtotal for i in invoices), ZERO)
     revenue_ship = sum((i.shipping_charge for i in invoices), ZERO)
     cogs = sum((i.cogs for i in invoices), ZERO)
@@ -163,7 +163,7 @@ def pnl(request):
 @costs_required
 def revenue_by_customer(request):
     start, end = _period(request)
-    invoices = (Invoice.objects.filter(is_deleted=False, date__gte=start, date__lte=end)
+    invoices = (Invoice.objects.filter(is_deleted=False, revenue_date__gte=start, revenue_date__lte=end)
                 .exclude(status=Invoice.VOID)
                 .exclude(is_ar_adjustment=True)
                 .select_related("customer"))
@@ -192,8 +192,8 @@ def revenue_by_customer(request):
 @costs_required
 def revenue_by_dow(request):
     start, end = _period(request)
-    invoices = (Invoice.objects.filter(is_deleted=False, date__gte=start,
-                                       date__lte=end)
+    invoices = (Invoice.objects.filter(is_deleted=False, revenue_date__gte=start,
+                                       revenue_date__lte=end)
                 .exclude(status=Invoice.VOID)
                 .exclude(is_ar_adjustment=True))
     names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -219,7 +219,7 @@ def sales_by_product(request):
     group = request.GET.get("group", "sku")
     lines = (InvoiceLine.objects
              .filter(is_deleted=False, invoice__is_deleted=False,
-                     invoice__date__gte=start, invoice__date__lte=end)
+                     invoice__revenue_date__gte=start, invoice__revenue_date__lte=end)
              .exclude(invoice__status=Invoice.VOID)
              .exclude(invoice__is_ar_adjustment=True)
              .select_related("product", "product__category", "product__brand",

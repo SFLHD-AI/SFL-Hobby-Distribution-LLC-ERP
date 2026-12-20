@@ -73,6 +73,7 @@
       <tr><td class="lbl">Terms</td><td>{{ terms_display }}</td></tr>
       <tr><td class="lbl">Due date</td><td><b>{{ invoice.due_date|date:"M j, Y" }}</b></td></tr>
       {% if po_refs %}<tr><td class="lbl">PO ref</td><td>{{ po_refs }}</td></tr>{% endif %}
+      {% if invoice.is_preorder %}<tr><td class="lbl">Preorder</td><td><b>{% if invoice.preorder_fulfilled_at %}Shipped {{ invoice.preorder_fulfilled_at|date:"M j, Y" }}{% else %}Ships when stock arrives{% endif %}</b></td></tr>{% endif %}
     </table>
   </div>
 </div>

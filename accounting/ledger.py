@@ -473,12 +473,25 @@ class Journal:
             if inv.is_ar_adjustment:
                 e.memo += " (opening balance transfer)"
                 e.add(self.sys("opening_balance"), credit=inv.total)
+            elif inv.is_preorder:
+                # billed before the goods shipped: a liability until fulfilment
+                e.memo += " (preorder — not yet shipped)" if not inv.preorder_fulfilled_at else " (preorder)"
+                e.add(self.sys("preorder_deferred"), credit=inv.total)
             else:
                 e.add(self.sys("shipping_income"), credit=inv.shipping_charge)
                 e.add(self.sys("sales_tax"), credit=inv.tax_amount)
                 # whatever is left is merchandise (absorbs rounding / discounts)
                 e.add(self.sys("sales"), credit=inv.total - inv.shipping_charge - inv.tax_amount)
             self._add(e)
+            if inv.is_preorder and inv.preorder_fulfilled_at:
+                day = inv.revenue_date or _local_date(inv.preorder_fulfilled_at)
+                e2 = Entry(day, f"Preorder {inv.number} shipped — revenue earned", "InvoiceFulfilled",
+                           str(inv.pk), source_url=f"/invoices/{inv.pk}/")
+                e2.add(self.sys("preorder_deferred"), debit=inv.total)
+                e2.add(self.sys("shipping_income"), credit=inv.shipping_charge)
+                e2.add(self.sys("sales_tax"), credit=inv.tax_amount)
+                e2.add(self.sys("sales"), credit=inv.total - inv.shipping_charge - inv.tax_amount)
+                self._add(e2)
 
     # 5. credit memos (accrual) -------------------------------------------------
     def _credit_memos(self):
@@ -939,6 +952,7 @@ def compare_bases(start, end):
     bridge = [
         ("Invoiced but not yet collected", nat_delta("ar")),
         ("Customer payments not yet applied to an invoice", -nat_delta("customer_deposits")),
+        ("Preorders invoiced but not yet shipped", -nat_delta("preorder_deferred")),
         ("Inventory bought but not yet sold", nat_delta("inventory")),
         ("Paid to suppliers ahead of delivery", nat_delta("supplier_deposits")),
         ("Supplier bills received but not yet paid", -nat_delta("ap")),

@@ -71,7 +71,7 @@
     <th>Invoice #</th><th>Invoice date</th><th>Terms</th><th>Due date</th>{% if po_refs %}<th>PO reference</th>{% endif %}
   </tr>
   <tr>
-    <td><b>{{ invoice.number }}</b></td>
+    <td><b>{{ invoice.number }}</b>{% if invoice.is_preorder %}<br><span style="font-size:8pt">PREORDER — {% if invoice.preorder_fulfilled_at %}shipped {{ invoice.preorder_fulfilled_at|date:"m/d/Y" }}{% else %}ships when stock arrives{% endif %}</span>{% endif %}</td>
     <td>{{ invoice.date|date:"m/d/Y" }}</td>
     <td>{{ terms_display }}</td>
     <td><b>{{ invoice.due_date|date:"m/d/Y" }}</b></td>
