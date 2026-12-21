@@ -182,15 +182,19 @@ class Invoice(SoftDeleteModel):
         customer = pos[0].customer
         if any(po.customer_id != customer.pk for po in pos):
             raise ValidationError("All POs on one invoice must belong to the same customer.")
+        preorder_pos = []
         for po in pos:
             if po.preorder_invoice is not None:
                 raise ValidationError(f"{po.number} was already invoiced as a preorder "
                                       f"({po.preorder_invoice.number}).")
             # Invoiceable: FINALIZED, or already SHIPPED/delivered but never
-            # billed (local deliveries can ship before the invoice is cut).
+            # billed (local deliveries can ship before the invoice is cut),
+            # or a confirmed PREORDER billed ahead of shipping.
             if po.status == po.SHIPPED:
                 if po.has_live_invoice:
                     raise ValidationError(f"{po.number} is already invoiced.")
+            elif po.is_preorder and po.status in (po.CONFIRMED, po.PICKING, po.PICKED):
+                preorder_pos.append(po)
             elif po.status != po.FINALIZED:
                 raise ValidationError(f"{po.number} is not finalized.")
 
@@ -204,6 +208,9 @@ class Invoice(SoftDeleteModel):
                           f"{customer.billing_city}, {customer.billing_state} {customer.billing_zip}"]
             invoice = cls.objects.create(
                 customer=customer,
+                # any unshipped preorder on it makes the whole invoice a preorder:
+                # the customer owes it now, revenue counts when the last order ships
+                is_preorder=bool(preorder_pos),
                 date=timezone.localdate(),
                 due_date=timezone.localdate() + timedelta(days=customer.term_days),
                 terms=customer.payment_terms,
@@ -219,8 +226,9 @@ class Invoice(SoftDeleteModel):
                 created_by=user if getattr(user, "is_authenticated", False) else None,
             )
             for po in pos:
+                ahead = po in preorder_pos
                 for line in po.live_lines.select_related("product"):
-                    qty = line.fulfilled_qty
+                    qty = line.qty_ordered if ahead else line.fulfilled_qty   # nothing picked yet on a preorder
                     if qty <= 0:
                         continue
                     InvoiceLine.objects.create(
@@ -228,11 +236,13 @@ class Invoice(SoftDeleteModel):
                         description=line.description or line.product.name,
                         qty=qty, unit_price=line.unit_price,
                         discount_pct=line.discount_pct,
-                        cost_snapshot=line.cost_snapshot)
-                po.mark_invoiced()
+                        cost_snapshot=None if ahead else line.cost_snapshot)  # cost arrives when it ships
+                if not ahead:
+                    po.mark_invoiced()
             invoice.compute_totals(tax_amount_override=tax_amount_override)
             log_activity(user, "invoice_created", invoice,
-                         note=f"From POs: {', '.join(p.number for p in pos)}")
+                         note=f"From POs: {', '.join(p.number for p in pos)}"
+                              + (" (preorder — ships when stock arrives)" if preorder_pos else ""))
             return invoice
 
     @property
@@ -240,46 +250,12 @@ class Invoice(SoftDeleteModel):
         return self.is_preorder and self.preorder_fulfilled_at is None and self.status != self.VOID
 
     @classmethod
-    def build_preorder(cls, po, user=None, shipping_charge=None, tax_rate=None,
-                       tax_amount_override=None, notes=""):
-        """Bill a confirmed PREORDER now, before the stock arrives. Lines are
-        the ordered quantities at the order's prices; cost is snapshotted when
-        the order finalizes (see ``fulfill_preorder``). Stock is untouched."""
-        if not po.is_preorder or po.status != po.CONFIRMED:
+    def build_preorder(cls, po, user=None, **kw):
+        """Bill a confirmed preorder ahead of shipping — the same consolidated
+        flow as any order (see ``build_from_pos``); kept as a one-order shortcut."""
+        if not po.is_preorder or po.status not in (po.CONFIRMED, po.PICKING, po.PICKED):
             raise ValidationError(f"{po.number} is not a confirmed preorder.")
-        if po.preorder_invoice is not None:
-            raise ValidationError(f"{po.number} already has preorder invoice {po.preorder_invoice.number}.")
-        customer = po.customer
-        with transaction.atomic():
-            bill_parts = [customer.business_name, customer.billing_line1, customer.billing_line2,
-                          f"{customer.billing_city}, {customer.billing_state} {customer.billing_zip}"]
-            invoice = cls.objects.create(
-                customer=customer, is_preorder=True,
-                date=timezone.localdate(),
-                due_date=timezone.localdate() + timedelta(days=customer.term_days),
-                terms=customer.payment_terms,
-                bill_to="\n".join(p for p in bill_parts if p and p.strip(", ")),
-                ship_to=po.ship_to.as_text() if po.ship_to else "",
-                shipping_charge=(shipping_charge if shipping_charge is not None
-                                 else (po.shipping_charge if po.charge_shipping else Decimal("0.00"))),
-                tax_rate=(tax_rate if tax_rate is not None
-                          else Decimal("0") if customer.has_valid_certificate
-                          else (po.tax_rate if po.charge_tax else Decimal("0"))),
-                notes=notes,
-                created_by=user if getattr(user, "is_authenticated", False) else None,
-            )
-            for line in po.live_lines.select_related("product"):
-                if line.qty_ordered <= 0:
-                    continue
-                InvoiceLine.objects.create(
-                    invoice=invoice, po=po, product=line.product,
-                    description=line.description or line.product.name,
-                    qty=line.qty_ordered, unit_price=line.unit_price,
-                    discount_pct=line.discount_pct, cost_snapshot=None)
-            invoice.compute_totals(tax_amount_override=tax_amount_override)
-            log_activity(user, "invoice_created", invoice,
-                         note=f"Preorder invoice for {po.number} (ships when stock arrives)")
-            return invoice
+        return cls.build_from_pos([po], user=user, **kw)
 
     def fulfill_preorder(self, po, user=None):
         """The preorder shipped: copy the real cost onto each line and start
@@ -293,17 +269,29 @@ class Invoice(SoftDeleteModel):
             if src is not None and src.cost_snapshot is not None:
                 il.cost_snapshot = src.cost_snapshot
                 il.save(update_fields=["cost_snapshot"])
+        # other orders on this invoice still waiting? then the revenue stays deferred
+        from orders.models import PurchaseOrder
+        still_waiting = (PurchaseOrder.objects.filter(
+            invoice_lines__invoice=self, invoice_lines__is_deleted=False, is_deleted=False,
+            is_preorder=True, status__in=[PurchaseOrder.CONFIRMED, PurchaseOrder.PICKING, PurchaseOrder.PICKED])
+            .exclude(pk=po.pk).exists())
+        if still_waiting:
+            log_activity(user, "preorder_part_shipped", self, note=f"{po.number} shipped; other orders still waiting")
+            return
         self.preorder_fulfilled_at = timezone.now()
         self.revenue_date = timezone.localdate()
         self.save(update_fields=["preorder_fulfilled_at", "revenue_date"])
         log_activity(user, "preorder_fulfilled", self, note=f"{po.number} shipped; revenue recognized")
 
-    def unfulfill_preorder(self, user=None):
+    def unfulfill_preorder(self, user=None, po=None):
         """Un-finalize repair path: the goods went back into stock, so the
         revenue is deferred again and the costs are cleared."""
         if not self.is_preorder:
             return
-        self.lines.filter(is_deleted=False).update(cost_snapshot=None)
+        if po is not None:
+            self.lines.filter(is_deleted=False, po=po).update(cost_snapshot=None)
+        else:
+            self.lines.filter(is_deleted=False).update(cost_snapshot=None)
         self.preorder_fulfilled_at = None
         self.revenue_date = None
         self.save(update_fields=["preorder_fulfilled_at", "revenue_date"])

@@ -140,11 +140,6 @@ def po_detail(request, pk):
             elif action == "release_preorder":
                 po.release_preorder(user=request.user)
                 messages.success(request, f"{po.number} released — stock is committed and it can be picked.")
-            elif action == "invoice_preorder":
-                from invoicing.models import Invoice
-                inv = Invoice.build_preorder(po, user=request.user)
-                messages.success(request, f"Preorder invoice {inv.number} created. Revenue is recognized when the order ships.")
-                return redirect("invoice_detail", inv.pk)
             elif action == "start_picking":
                 po.start_picking(user=request.user)
                 messages.success(request, "Sent to pick queue.")

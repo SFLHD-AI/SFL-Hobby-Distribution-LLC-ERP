@@ -59,6 +59,13 @@ def invoice_create(request):
                   .order_by("customer__business_name", "number"))
     finalized = [po for po in candidates
                  if po.status == PurchaseOrder.FINALIZED or not po.has_live_invoice]
+    # confirmed preorders can be billed ahead of shipping (same consolidated flow)
+    preorders = (PurchaseOrder.objects
+                 .filter(is_deleted=False, is_preorder=True,
+                         status__in=[PurchaseOrder.CONFIRMED, PurchaseOrder.PICKING, PurchaseOrder.PICKED])
+                 .select_related("customer").order_by("customer__business_name", "number"))
+    finalized += [po for po in preorders if po.preorder_invoice is None]
+    finalized.sort(key=lambda po: (po.customer.business_name, po.number))
 
     if request.method == "POST":
         po_ids = request.POST.getlist("po_ids")

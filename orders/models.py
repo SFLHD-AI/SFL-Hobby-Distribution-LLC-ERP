@@ -430,7 +430,7 @@ class PurchaseOrder(SoftDeleteModel):
                     line.cost_snapshot = None
                     line.save(update_fields=["cost_snapshot"])
             if pre_inv is not None:
-                pre_inv.unfulfill_preorder(user=user)
+                pre_inv.unfulfill_preorder(user=user, po=self)
             self.status = self.PICKED if self.picking_started_at else self.CONFIRMED
             self.finalized_at = None
             self.save(update_fields=["status", "finalized_at"])

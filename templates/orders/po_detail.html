@@ -52,13 +52,11 @@
       <button class="btn-secondary" onclick="return confirm('Ship the in-stock items now? The units still coming move to a linked preorder that waits on the supplier order.')">📦 Ship in-stock items now</button></form>
     {% endif %}
     {% if not preorder_invoice %}
-    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="invoice_preorder">
-      <button class="btn-secondary" onclick="return confirm('Invoice this preorder now? The customer is billed today; revenue counts when it ships.')">🧾 Invoice preorder now</button></form>
+    <a href="{% url 'invoice_create' %}?po={{ po.pk }}" class="btn-secondary" title="Bill ahead of shipping — same invoice screen as any order, add other orders or items">→ Create invoice</a>
     {% else %}<a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="btn-secondary">🧾 {{ preorder_invoice.number }}</a>{% endif %}
   {% elif po.status == 'confirmed' %}
     {% if po.is_preorder and not preorder_invoice %}
-    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="invoice_preorder">
-      <button class="btn-secondary">🧾 Invoice preorder now</button></form>
+    <a href="{% url 'invoice_create' %}?po={{ po.pk }}" class="btn-secondary">→ Create invoice</a>
     {% endif %}
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="start_picking">
       <button class="btn-primary">→ Send to pick queue</button></form>

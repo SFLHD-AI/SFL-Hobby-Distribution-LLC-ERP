@@ -301,10 +301,62 @@ class PreorderInvoicingAndBooks(PreorderBase):
     def test_preorder_invoice_only_for_confirmed_preorders(self):
         normal = self.po(2, preorder=False)
         with self.assertRaises(ValidationError):
-            Invoice.build_preorder(normal, user=self.user)
+            Invoice.build_from_pos([normal], user=self.user)   # a normal confirmed order is "not finalized"
         draft = self.po(2, confirm=False)
         with self.assertRaises(ValidationError):
-            Invoice.build_preorder(draft, user=self.user)
+            Invoice.build_from_pos([draft], user=self.user)
+
+    def test_normal_invoice_screen_consolidates_preorders_with_shipped_orders(self):
+        from django.test import Client
+        other = stocked_product("ETB", qty=5, cost="50.00")
+        shipped = PurchaseOrder.objects.create(customer=self.cust)
+        POLine.objects.create(po=shipped, product=other, qty_ordered=2, unit_price=D("60"))
+        shipped.confirm(user=self.user); shipped.finalize(user=self.user)
+        pre = self.po(6, receipt=self.rcv)
+        c = Client(); c.force_login(self.user)
+        html = c.get(f"/invoices/new/?po={pre.pk}").content.decode()
+        self.assertIn(pre.number, html); self.assertIn(shipped.number, html); self.assertIn("⏳ preorder", html)
+        # one invoice for both, with a manual line, from the ordinary screen
+        r = c.post("/invoices/new/", {"po_ids": [shipped.pk, pre.pk], "shipping_charge": "15.00",
+                                       "m_desc": ["Sleeves"], "m_qty": ["10"], "m_price": ["1.50"]})
+        inv = Invoice.objects.latest("pk")
+        self.assertTrue(inv.is_preorder and inv.awaiting_fulfilment)
+        self.assertEqual(inv.total, D("120.00") + D("1200.00") + D("15.00") + D("15.00"))
+        self.assertEqual(shipped.__class__.objects.get(pk=shipped.pk).status, PurchaseOrder.INVOICED)
+        self.assertEqual(PurchaseOrder.objects.get(pk=pre.pk).status, PurchaseOrder.CONFIRMED)
+        self.assertEqual(inv.lines.get(po=shipped).cost_snapshot, D("50.0000"))
+        self.assertIsNone(inv.lines.get(po=pre).cost_snapshot)
+        # the whole invoice is deferred until the preorder ships
+        inc, cogs, liab, assets, net = pl(ACCRUAL)
+        self.assertEqual(liab.get("preorder_deferred"), inv.total)
+        self.assertNotIn("sales", inc)
+        self.rcv.post(user=self.user)
+        pre.refresh_from_db(); pre.finalize(user=self.user)
+        inv.refresh_from_db()
+        self.assertIsNotNone(inv.preorder_fulfilled_at)
+        self.assertEqual(inv.lines.get(po=pre).cost_snapshot, D("117.8571"))
+        inc, cogs, liab, assets, net = pl(ACCRUAL)
+        self.assertNotIn("preorder_deferred", liab)
+        self.assertEqual(inc.get("sales"), inv.total - D("15.00"))   # everything but the shipping charge
+
+    def test_two_preorders_on_one_invoice_wait_for_the_last_to_ship(self):
+        other = stocked_product("ETB", qty=0, cost="50.00")
+        r2 = Receipt.objects.create(supplier=self.sup)
+        ReceiptLine.objects.create(receipt=r2, product=other, qty=5, unit_cost=D("40"))
+        a = self.po(6, receipt=self.rcv)
+        b = PurchaseOrder.objects.create(customer=self.cust, is_preorder=True, preorder_receipt=r2)
+        POLine.objects.create(po=b, product=other, qty_ordered=3, unit_price=D("60"))
+        b.confirm(user=self.user)
+        inv = Invoice.build_from_pos([a, b], user=self.user)
+        self.rcv.post(user=self.user); a.refresh_from_db(); a.finalize(user=self.user)
+        inv.refresh_from_db()
+        self.assertIsNone(inv.preorder_fulfilled_at)              # b still waiting
+        self.assertEqual(inv.lines.get(po=a).cost_snapshot, D("117.8571"))
+        self.assertEqual(PurchaseOrder.objects.get(pk=a.pk).status, PurchaseOrder.INVOICED)
+        r2.post(user=self.user); b.refresh_from_db(); b.finalize(user=self.user)
+        inv.refresh_from_db()
+        self.assertIsNotNone(inv.preorder_fulfilled_at)
+        self.assertEqual(inv.lines.get(po=b).cost_snapshot, D("40.0000"))
 
     def test_void_preorder_invoice_then_order_can_be_cancelled_or_rebilled(self):
         po = self.po(6)
@@ -361,7 +413,7 @@ class PreorderInvoicingAndBooks(PreorderBase):
         c = Client(); c.force_login(self.user)
         html = c.get(f"/orders/{po.pk}/").content.decode()
         self.assertIn("Preorder waiting on stock", html); self.assertIn(f"RCV-{self.rcv.pk}", html)
-        self.assertIn(inv.number, html)
+        self.assertIn(inv.number, html); self.assertNotIn("Invoice preorder now", html)
         html = c.get(f"/inventory/receiving/{self.rcv.pk}/").content.decode()
         self.assertIn("customer preorder", html); self.assertIn(po.number, html)
         html = c.get(f"/invoices/{inv.pk}/").content.decode()

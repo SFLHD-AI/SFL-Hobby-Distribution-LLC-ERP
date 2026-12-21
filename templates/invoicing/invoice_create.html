@@ -2,7 +2,7 @@
 {% block title %}New invoice{% endblock %}
 {% block content %}
 <h1 class="page-title mb-2">New invoice</h1>
-<p class="text-slate-500 text-sm mb-5">Select one or more <b>finalized</b> orders from the same customer — they merge into one consolidated invoice with PO references per line group.</p>
+<p class="text-slate-500 text-sm mb-5">Select one or more <b>finalized</b> orders from the same customer — they merge into one consolidated invoice with PO references per line group. Confirmed <b>preorders</b> can be billed ahead too: the customer owes it now and the revenue counts when the order ships.</p>
 
 {% if not finalized %}
 <div class="card-pad text-slate-500">No finalized orders are waiting to be invoiced. Finalize an order first — or create a
@@ -20,9 +20,10 @@
           <td><input type="checkbox" name="po_ids" value="{{ po.pk }}" data-customer="{{ po.customer_id }}"
                      class="pock rounded" {% if preselect_po == po.pk|stringformat:"s" %}checked{% endif %}></td>
           <td class="font-medium">{{ po.number }}
-            {% if po.status == 'shipped' %}<span class="badge bg-sky-100 text-sky-700 ml-1" title="Delivered before invoicing — still needs to be billed">delivered, not billed</span>{% endif %}</td>
+            {% if po.status == 'shipped' %}<span class="badge bg-sky-100 text-sky-700 ml-1" title="Delivered before invoicing — still needs to be billed">delivered, not billed</span>{% endif %}
+            {% if po.is_preorder and po.status != 'finalized' and po.status != 'shipped' %}<span class="badge bg-violet-100 text-violet-700 ml-1" title="Billed ahead of shipping; revenue is recognized when it ships">⏳ preorder</span>{% endif %}</td>
           <td>{{ po.customer.business_name }}</td>
-          <td class="text-slate-500">{{ po.finalized_at|date:"M j, Y" }}</td>
+          <td class="text-slate-500">{% if po.finalized_at %}{{ po.finalized_at|date:"M j, Y" }}{% else %}<span class="text-violet-700">not shipped yet</span>{% endif %}</td>
           <td class="num">{{ po.total_units }}</td>
           <td class="num">{% if po.charge_shipping %}${{ po.shipping_charge|floatformat:2 }}{% else %}—{% endif %}</td>
           <td class="num">{% if po.charge_tax %}{{ po.tax_rate|floatformat:"-3" }}%{% else %}—{% endif %}</td>
