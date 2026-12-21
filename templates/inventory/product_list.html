@@ -72,6 +72,7 @@
   <input type="number" name="copies" value="1" min="1" class="w-16 rounded-lg border-slate-300 text-sm">
   <button name="mode" value="sku" class="btn-secondary">🏷 SKU labels</button>
   <button name="mode" value="bin" class="btn-secondary">🏷 Bin labels</button>
+  <button type="button" id="packUpBtn" class="btn-secondary" title="4×6 Pack Up label for a carton of the ticked products (mixed carton if several)">📦 Pack Up label</button>
   <span class="mx-1 text-slate-300">|</span>
   {% if u_can_see_costs %}<button formaction="{% url 'stock_list_preview' %}" class="btn-primary" title="See each item's price at your % of market next to your cost and margin, then make the customer PDF from there">💲 Preview prices & margin</button>{% endif %}
   <button formaction="{% url 'stock_list_pdf' %}" class="btn-secondary" title="Straight to the customer-ready PDF — quantities, TCGplayer market and optional prices; never costs">📄 Stock list PDF</button>
@@ -89,6 +90,12 @@
   <span class="text-xs text-slate-400">Items without a market price show “ask”. Your cost and wholesale price never appear.</span>
 </div>
 <script>
+  document.getElementById('packUpBtn').addEventListener('click', function () {
+    var ids = Array.from(document.querySelectorAll('input.rowck:checked')).map(function (c) { return 'p=' + c.value; });
+    if (!ids.length) { alert('Tick the products that go in the carton first.'); return; }
+    if (ids.length > 6) { alert('A 4×6 label fits at most 6 different products.'); return; }
+    window.location = "{% url 'packup_label' %}?" + ids.join('&');
+  });
   // unchecked boxes send nothing; the PDF view reads explicit 0/1 so each toggle really turns off
   document.querySelector('form[action*="labels"]').addEventListener('submit', function (e) {
     if (!e.submitter || !e.submitter.getAttribute('formaction')) return;

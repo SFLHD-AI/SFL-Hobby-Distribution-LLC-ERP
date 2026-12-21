@@ -1,15 +1,57 @@
 {% extends "base.html" %}
-{% block title %}Pack Up label — {{ product.sku }}{% endblock %}
+{% block title %}Pack Up label{% endblock %}
 {% block content %}
 <h1 class="page-title mb-1">Pack Up label</h1>
-<p class="text-sm text-slate-500 mb-4"><b>{{ product.sku }}</b> — {{ product.name }}. A 4″×6″ landscape label for a box you packed yourself: name, SKU barcode, how many are inside, box n of N, packed date. No cost, no price.</p>
-<form method="get" target="_blank" class="card-pad grid sm:grid-cols-2 lg:grid-cols-4 gap-4 field-inline max-w-4xl">
-  <div><label class="text-xs text-slate-500 block mb-1">Units in this box *</label><input type="number" name="count" min="1" required autofocus class="w-full text-lg" placeholder="e.g. 12"></div>
-  <div><label class="text-xs text-slate-500 block mb-1">How many boxes (labels)</label><input type="number" name="boxes" min="1" max="200" value="1" class="w-full"></div>
-  <div><label class="text-xs text-slate-500 block mb-1">Packed on</label><input type="date" name="date" value="{{ today|date:'Y-m-d' }}" class="w-full"></div>
-  <div><label class="text-xs text-slate-500 block mb-1">Packed by (initials)</label><input type="text" name="by" maxlength="12" class="w-full" placeholder="RC"></div>
-  <div class="sm:col-span-2 lg:col-span-3"><label class="text-xs text-slate-500 block mb-1">Note <span class="text-slate-400">(optional — e.g. “from RCV-89”, “mixed print runs”)</span></label><input type="text" name="note" maxlength="80" class="w-full"></div>
-  <div class="flex items-end"><button class="btn-primary w-full justify-center">🖨 Make labels</button></div>
+<p class="text-sm text-slate-500 mb-4">A 4″×6″ landscape label for a carton you packed yourself. One product, or a <b>mixed carton</b> with several: each product prints with its SKU barcode and the count inside, plus the total. No cost, no price.</p>
+<form method="get" target="_blank" id="packForm" class="card-pad field-inline max-w-4xl space-y-4">
+  <div>
+    <label class="text-xs text-slate-500 block mb-1">What's in the carton</label>
+    <div id="rows" class="space-y-2">
+      {% for prod, cnt in rows %}
+      <div class="flex gap-2 items-center packRow">
+        <select name="p" required class="flex-1 min-w-0" data-combobox data-scan-select data-scan-next="n" data-combobox-placeholder="Type a SKU, UPC or name…">
+          <option value="">— pick product —</option>
+          {% for q in picker %}<option value="{{ q.pk }}" data-sku="{{ q.sku }}" data-upc="{{ q.all_codes|join:" " }}" {% if prod and q.pk == prod.pk %}selected{% endif %}>{{ q.sku }} — {{ q.name }}</option>{% endfor %}
+        </select>
+        <input type="number" name="n" min="1" required value="{{ cnt }}" placeholder="count" class="w-24 text-lg text-right" aria-label="How many inside">
+        <button type="button" class="text-slate-400 hover:text-red-600 text-xl px-1 rmRow" title="Remove">×</button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" id="addRow" class="btn-secondary mt-2">+ Add another product (mixed carton)</button>
+    <template id="rowTpl">
+      <div class="flex gap-2 items-center packRow">
+        <select name="p" required class="flex-1 min-w-0" data-combobox data-scan-select data-scan-next="n" data-combobox-placeholder="Type a SKU, UPC or name…">
+          <option value="">— pick product —</option>
+          {% for q in picker %}<option value="{{ q.pk }}" data-sku="{{ q.sku }}" data-upc="{{ q.all_codes|join:" " }}">{{ q.sku }} — {{ q.name }}</option>{% endfor %}
+        </select>
+        <input type="number" name="n" min="1" required placeholder="count" class="w-24 text-lg text-right" aria-label="How many inside">
+        <button type="button" class="text-slate-400 hover:text-red-600 text-xl px-1 rmRow" title="Remove">×</button>
+      </div>
+    </template>
+  </div>
+  <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div><label class="text-xs text-slate-500 block mb-1">How many cartons (labels)</label><input type="number" name="boxes" min="1" max="200" value="{{ boxes }}" class="w-full"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">Packed on</label><input type="date" name="date" value="{{ today|date:'Y-m-d' }}" class="w-full"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">Packed by (initials)</label><input type="text" name="by" maxlength="12" value="{{ by }}" class="w-full" placeholder="RC"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">Note <span class="text-slate-400">(optional)</span></label><input type="text" name="note" maxlength="80" value="{{ note }}" class="w-full" placeholder="from RCV-89"></div>
+  </div>
+  <div class="flex items-center gap-3">
+    <button class="btn-primary">🖨 Make labels</button>
+    <span class="text-xs text-slate-500">Up to 6 different products fit on one label. Each carton prints on its own 4×6 page: thermal printer, paper <b>4 x 6 in</b>, <b>landscape</b>, margins <b>none</b>, scale <b>100%</b>.</span>
+  </div>
 </form>
-<p class="text-xs text-slate-500 mt-3 max-w-4xl">Each box prints on its own 4×6 page. In the print dialog pick the thermal printer, paper <b>4 x 6 in</b>, orientation <b>landscape</b>, margins <b>none</b>, scale <b>100%</b>.</p>
+<script>
+  document.getElementById('addRow').addEventListener('click', function () {
+    var tpl = document.getElementById('rowTpl').content.cloneNode(true);
+    document.getElementById('rows').appendChild(tpl);
+    if (window.SFLCombobox) window.SFLCombobox.init(document.getElementById('rows'));
+    var rows = document.querySelectorAll('.packRow'); var last = rows[rows.length - 1];
+    var inp = last.querySelector('input[type=text]'); if (inp) inp.focus();
+  });
+  document.getElementById('rows').addEventListener('click', function (e) {
+    if (!e.target.classList.contains('rmRow')) return;
+    if (document.querySelectorAll('.packRow').length > 1) e.target.closest('.packRow').remove();
+  });
+</script>
 {% endblock %}

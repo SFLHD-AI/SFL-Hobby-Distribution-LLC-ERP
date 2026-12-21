@@ -431,7 +431,7 @@ what you feed to Pirate Ship / ShipStation / uShip quotes.
   is on the Receiving list and the Unpaid bills report. Match the bank
   transaction later if you want the exact date and account.
 
-## Pack Up labels (your own case packs)
+## Pack Up labels (your own case packs, mixed cartons too)
 
 When you pack loose boxes into a fresh carton to sell as one unit, open the
 product and click **📦 Pack Up label**. Enter how many are inside, how many
@@ -442,6 +442,8 @@ bin, the count in a big box, the SKU barcode (scans into orders, picking
 and receiving like any SKU), UPC, box n of N, your company name and contact line (phone and email from Settings) across the top, a PACK UP tag with date and
 initials. No cost or price. Print dialog: 4 x 6 in, landscape, no margins,
 100%.
+
+**Mixed cartons.** Tick several products on the Inventory page and click **📦 Pack Up label**, or add rows with **+ Add another product** on the builder. The label prints MIXED CARTON with the total units in the box, then one line per product with its SKU barcode, name and count (up to 6 products per label). From a product page the builder opens with that product already filled in.
 
 ## Stock list PDF for customers
 

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta charset="utf-8"><title>Pack Up label — {{ product.sku }}</title>
+<meta charset="utf-8"><title>Pack Up label{% if mixed %} — mixed carton{% else %} — {{ product.sku }}{% endif %}</title>
 <style>
   /* 4" × 6" thermal label, landscape: 6in wide × 4in tall, one box per page */
   @page { size: 6in 4in; margin: 0; }
@@ -26,6 +26,13 @@
   .box { text-align: center; border-left: 2px solid #000; padding-left: 0.2in; }
   .box .n { font-size: 26pt; font-weight: 800; line-height: 1; }
   .box .u { font-size: 8.5pt; letter-spacing: 1.5px; text-transform: uppercase; }
+  .mix { flex: 1; border-collapse: collapse; }
+  .mix td { padding: 0.015in 0.06in; vertical-align: middle; border-bottom: 1px solid #ddd; }
+  .mix tr:last-child td { border-bottom: 0; }
+  .mbc img { height: 0.28in; width: 1.5in; object-fit: contain; display: block; }
+  .msku { font-family: Menlo, Consolas, monospace; font-size: 9pt; font-weight: 700; letter-spacing: 1px; }
+  .mname { font-size: 8pt; line-height: 1.1; max-height: 0.24in; overflow: hidden; }
+  .mcnt { font-size: 15pt; font-weight: 900; text-align: right; white-space: nowrap; }
   .bottom { display: flex; justify-content: space-between; align-items: flex-end; font-size: 9.5pt; border-top: 1px solid #000; padding-top: 0.06in; }
   .tag { font-size: 8pt; font-weight: 800; letter-spacing: 2px; border: 1.5px solid #000; padding: 1px 6px; border-radius: 4px; }
   .note { font-size: 9.5pt; max-width: 3.4in; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -54,6 +61,26 @@
       <div class="co">{{ company.company_name }}</div>
       {% if contact %}<div class="ct">{{ contact }}</div>{% endif %}
     </div>
+    {% if mixed %}
+    <div class="top">
+      <div>
+        <div class="name" style="font-size:17pt">MIXED CARTON <span style="font-weight:600;font-size:11pt;color:#333">· {{ items|length }} products</span></div>
+      </div>
+      <div class="qty"><div class="n" style="font-size:34pt">{{ total }}</div><div class="u">units inside</div></div>
+    </div>
+    <div class="mid" style="align-items:stretch">
+      <table class="mix">
+        {% for it in items %}
+        <tr>
+          <td class="mbc"><img src="{{ it.img }}" alt=""></td>
+          <td class="mtxt"><div class="msku">{{ it.product.sku }}</div><div class="mname">{{ it.product.name }}</div></td>
+          <td class="mcnt">× {{ it.count }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      <div class="box"><div class="n">{{ l.n }}<span style="font-size:14pt;font-weight:600">/{{ l.of }}</span></div><div class="u">box</div></div>
+    </div>
+    {% else %}
     <div class="top">
       <div>
         <div class="name">{{ product.name }}</div>
@@ -65,6 +92,7 @@
       <div class="bc"><img src="{{ img }}" alt=""><div class="sku">{{ product.sku }}</div>{% if product.upc and product.upc != product.sku %}<div class="upc">UPC {{ product.upc }}</div>{% endif %}</div>
       <div class="box"><div class="n">{{ l.n }}<span style="font-size:14pt;font-weight:600">/{{ l.of }}</span></div><div class="u">box</div></div>
     </div>
+    {% endif %}
     <div class="bottom">
       <div><span class="tag">PACK UP</span> &nbsp;Packed {{ packed|date:"M j, Y" }}{% if by %} · {{ by }}{% endif %}</div>
       <div class="note">{{ note }}</div>

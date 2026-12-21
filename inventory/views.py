@@ -520,39 +520,79 @@ def stock_list_pdf(request):
 
 @module_required("inventory")
 def repack_label(request, pk):
-    """4×6 landscape thermal label for a box you packed yourself (your own case
-    pack of loose boxes): product name, SKU barcode, the count you typed, box
-    n of N, packed date / by, optional note. Internal — never cost or price."""
+    """Old per-product entry point: opens the Pack Up builder with this product."""
+    q = request.GET.copy()
+    q.setlist("p", [str(pk)])
+    if q.get("count"):
+        q.setlist("n", [q.get("count")])
+    return redirect(f"{reverse('packup_label')}?{q.urlencode()}")
+
+
+def _barcode_png(value, height=14.0):
     import base64
     import barcode
     from barcode.writer import ImageWriter
+    code = barcode.get("code128", value, writer=ImageWriter())
+    buf = io.BytesIO()
+    code.write(buf, options={"module_height": height, "write_text": False, "quiet_zone": 3.0, "dpi": 300})
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+@module_required("inventory")
+def packup_label(request):
+    """4×6 landscape thermal label for a carton you packed yourself (your own
+    case pack). One product, or a MIXED carton with several products: each
+    product gets its SKU barcode and the count inside, plus the total, box n of
+    N, packed date / by and a note. Internal — never cost or price.
+
+    GET ``p`` (product ids) and ``n`` (counts) in parallel; without counts the
+    builder form is shown with the given products pre-filled."""
     from core.models import CompanySettings
-    product = get_object_or_404(Product, pk=pk)
     g = request.GET
-    if not g.get("count"):
-        return render(request, "inventory/repack_form.html", {"product": product, "today": timezone.localdate()})
+    ids = [x for x in g.getlist("p") if x]
+    counts = g.getlist("n")
+    products = list(Product.objects.filter(pk__in=ids)) if ids else []
+    by_id = {str(p.pk): p for p in products}
+    rows = [(by_id[x], (counts[i] if i < len(counts) else "")) for i, x in enumerate(ids) if x in by_id]
+    have_counts = any(c for _, c in rows)
+    picker = Product.objects.filter(active=True).select_related("brand").order_by("sku")
+    if not rows or not have_counts:
+        if not rows:
+            rows = [(None, "")]
+        return render(request, "inventory/repack_form.html", {
+            "rows": rows, "picker": picker, "today": timezone.localdate(),
+            "boxes": g.get("boxes", "1"), "by": g.get("by", ""), "note": g.get("note", "")})
+    items = []
+    for prod, c in rows:
+        try:
+            cnt = int(c or 0)
+        except ValueError:
+            cnt = 0
+        if cnt <= 0:
+            continue
+        items.append({"product": prod, "count": cnt, "img": _barcode_png(prod.barcode_value(), 14.0 if len(rows) == 1 else 9.0)})
+    if not items:
+        messages.error(request, "Enter how many of each product is in the carton.")
+        return redirect(f"{reverse('packup_label')}?" + "&".join(f"p={p.pk}" for p, _ in rows if p))
+    if len(items) > 6:
+        messages.error(request, "A 4×6 label fits at most 6 different products. Split the carton onto two labels.")
+        return redirect(f"{reverse('packup_label')}?" + "&".join(f"p={it['product'].pk}&n={it['count']}" for it in items[:6]))
     try:
-        count = max(1, int(g.get("count") or 0))
         boxes = max(1, min(int(g.get("boxes") or 1), 200))
     except ValueError:
-        messages.error(request, "Enter whole numbers for the count and the number of boxes.")
-        return redirect("repack_label", pk)
-    code = barcode.get("code128", product.barcode_value(), writer=ImageWriter())
-    buf = io.BytesIO()
-    code.write(buf, options={"module_height": 14.0, "write_text": False, "quiet_zone": 3.0, "dpi": 300})
-    img = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        boxes = 1
     try:
         packed = timezone.datetime.fromisoformat(g.get("date")).date() if g.get("date") else timezone.localdate()
     except ValueError:
         packed = timezone.localdate()
-    labels = [{"n": i + 1, "of": boxes} for i in range(boxes)]
     company = CompanySettings.get()
     contact = " · ".join(x for x in [company.phone, company.email] if x)
     return render(request, "inventory/repack_label.html", {
-        "contact": contact,
-        "product": product, "img": img, "count": count, "labels": labels,
+        "contact": contact, "company": company,
+        "items": items, "mixed": len(items) > 1, "total": sum(it["count"] for it in items),
+        "product": items[0]["product"], "img": items[0]["img"], "count": items[0]["count"],
+        "labels": [{"n": i + 1, "of": boxes} for i in range(boxes)],
         "packed": packed, "by": (g.get("by") or "").strip()[:12], "note": (g.get("note") or "").strip()[:80],
-        "company": CompanySettings.get(),
     })
 
 

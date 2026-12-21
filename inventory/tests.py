@@ -1967,9 +1967,9 @@ class RepackLabelTests(TestCase):
         self.client.force_login(User.objects.create_superuser("rp", password="x"))
         p = make_product("196214112544", name="SV Prismatic Evolutions Booster Bundle", upc="196214112544", brand=Brand.objects.create(name="Pokemon"))
         StockAdjustment.create_and_apply(product=p, qty_delta=40, reason="opening", unit_cost=Decimal("40"))
-        html = self.client.get(f"/inventory/{p.pk}/repack-label/").content.decode()
-        self.assertIn("Units in this box", html)
-        html = self.client.get(f"/inventory/{p.pk}/repack-label/", {"count": "12", "boxes": "3", "by": "RC", "note": "from RCV-89"}).content.decode()
+        html = self.client.get(f"/inventory/{p.pk}/repack-label/", follow=True).content.decode()   # old link → builder
+        self.assertIn("What's in the carton", html); self.assertIn(f'value="{p.pk}"', html)
+        html = self.client.get("/inventory/pack-up/", {"p": p.pk, "n": "12", "boxes": "3", "by": "RC", "note": "from RCV-89"}).content.decode()
         self.assertEqual(html.count('class="label"'), 3)
         self.assertIn(">12<", html); self.assertIn("1<span", html); self.assertIn("/3</span>", html)
         self.assertIn("data:image/png;base64", html)
@@ -1984,9 +1984,32 @@ class RepackLabelTests(TestCase):
         c = CompanySettings.get(); c.company_name = "SFL Hobby Distribution"; c.phone = "555-0100"; c.email = "hi@example.com"; c.save()
         self.client.force_login(User.objects.create_superuser("rp2", password="x"))
         p = make_product("SKU-HDR", name="Header Test Box", upc="196214112599")
-        html = self.client.get(f"/inventory/{p.pk}/repack-label/", {"count": "6"}).content.decode()
+        html = self.client.get("/inventory/pack-up/", {"p": p.pk, "n": "6"}).content.decode()
         self.assertIn('<div class="co">SFL Hobby Distribution</div>', html)
         self.assertIn("555-0100 · hi@example.com", html)
         self.assertEqual(html.count("SFL Hobby Distribution"), 1)  # top header only, not repeated at the bottom
         html = self.client.get("/inventory/labels/", {"id": p.pk}).content.decode()
         self.assertIn('<div class="co">SFL Hobby Distribution</div>', html)
+
+    def test_mixed_carton_label(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser("rp3", password="x"))
+        a = make_product("MIX-A", name="Prismatic Bundle", upc="196214112601")
+        b = make_product("MIX-B", name="Surging Sparks ETB", upc="196214112602")
+        c = make_product("MIX-C", name="Blooming Waters Box", upc="196214112603")
+        # the inventory list hands the ticked products to the builder
+        html = self.client.get("/inventory/pack-up/", {"p": [a.pk, b.pk, c.pk]}).content.decode()
+        self.assertEqual(html.count('class="flex gap-2 items-center packRow"'), 3 + 1)   # 3 rows + the template
+        html = self.client.get("/inventory/pack-up/", {"p": [a.pk, b.pk, c.pk], "n": ["6", "4", "2"], "boxes": "2", "by": "RC"}).content.decode()
+        self.assertIn("MIXED CARTON", html); self.assertIn("3 products", html)
+        self.assertIn(">12<", html)                                   # total units
+        for sku, n in (("MIX-A", 6), ("MIX-B", 4), ("MIX-C", 2)):
+            self.assertIn(sku, html); self.assertIn(f"× {n}", html)
+        self.assertEqual(html.count('class="label"'), 2)
+        self.assertEqual(html.count("data:image/png;base64"), 3 * 2)  # one barcode per product per carton
+        self.assertIn("PACK UP", html); self.assertNotIn("$", html.split("<body>")[1].split("<script")[0] if "<script" in html else html.split("<body>")[1])
+        # a zero count drops that product; nothing left → back to the form
+        html = self.client.get("/inventory/pack-up/", {"p": [a.pk, b.pk], "n": ["6", "0"]}).content.decode()
+        self.assertNotIn("MIXED CARTON", html); self.assertIn("MIX-A", html)
+        r = self.client.get("/inventory/pack-up/", {"p": [a.pk], "n": ["0"]})
+        self.assertEqual(r.status_code, 302)
