@@ -473,25 +473,31 @@ class Journal:
             if inv.is_ar_adjustment:
                 e.memo += " (opening balance transfer)"
                 e.add(self.sys("opening_balance"), credit=inv.total)
-            elif inv.is_preorder:
-                # billed before the goods shipped: a liability until fulfilment
-                e.memo += " (preorder — not yet shipped)" if not inv.preorder_fulfilled_at else " (preorder)"
-                e.add(self.sys("preorder_deferred"), credit=inv.total)
             else:
+                if inv.is_preorder:
+                    e.memo += " (preorder)" if inv.preorder_fulfilled_at else " (preorder — product not yet shipped)"
                 e.add(self.sys("shipping_income"), credit=inv.shipping_charge)
                 e.add(self.sys("sales_tax"), credit=inv.tax_amount)
                 # whatever is left is merchandise (absorbs rounding / discounts)
                 e.add(self.sys("sales"), credit=inv.total - inv.shipping_charge - inv.tax_amount)
             self._add(e)
-            if inv.is_preorder and inv.preorder_fulfilled_at:
-                day = inv.revenue_date or _local_date(inv.preorder_fulfilled_at)
-                e2 = Entry(day, f"Preorder {inv.number} shipped — revenue earned", "InvoiceFulfilled",
-                           str(inv.pk), source_url=f"/invoices/{inv.pk}/")
-                e2.add(self.sys("preorder_deferred"), debit=inv.total)
-                e2.add(self.sys("shipping_income"), credit=inv.shipping_charge)
-                e2.add(self.sys("sales_tax"), credit=inv.tax_amount)
-                e2.add(self.sys("sales"), credit=inv.total - inv.shipping_charge - inv.tax_amount)
-                self._add(e2)
+            # A preorder is a done deal the day it is sold: revenue counts now, so
+            # its estimated cost counts now too, against a liability for the
+            # product still owed. When the boxes ship, the estimate is reversed
+            # and the stock movement books the real cost.
+            if inv.is_preorder and not inv.is_ar_adjustment:
+                est = q(sum((l.cost_estimate_total for l in inv.lines.filter(is_deleted=False)), ZERO))
+                if est > 0:
+                    e3 = Entry(inv.date, f"Preorder {inv.number} — estimated cost of product owed",
+                               "InvoiceCostEstimate", str(inv.pk), source_url=f"/invoices/{inv.pk}/")
+                    e3.pair(self.sys("cogs"), self.sys("goods_owed"), est)
+                    self._add(e3)
+                    if inv.preorder_fulfilled_at:
+                        day = _local_date(inv.preorder_fulfilled_at)
+                        e4 = Entry(day, f"Preorder {inv.number} shipped — estimate replaced by actual cost",
+                                   "InvoiceCostActual", str(inv.pk), source_url=f"/invoices/{inv.pk}/")
+                        e4.pair(self.sys("goods_owed"), self.sys("cogs"), est)
+                        self._add(e4)
 
     # 5. credit memos (accrual) -------------------------------------------------
     def _credit_memos(self):
@@ -952,7 +958,7 @@ def compare_bases(start, end):
     bridge = [
         ("Invoiced but not yet collected", nat_delta("ar")),
         ("Customer payments not yet applied to an invoice", -nat_delta("customer_deposits")),
-        ("Preorders invoiced but not yet shipped", -nat_delta("preorder_deferred")),
+        ("Product owed to customers on preorders (at cost)", -nat_delta("goods_owed")),
         ("Inventory bought but not yet sold", nat_delta("inventory")),
         ("Paid to suppliers ahead of delivery", nat_delta("supplier_deposits")),
         ("Supplier bills received but not yet paid", -nat_delta("ap")),

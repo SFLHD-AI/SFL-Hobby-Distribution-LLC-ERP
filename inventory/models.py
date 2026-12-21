@@ -210,6 +210,28 @@ class Product(SoftDeleteModel):
     def qty_incoming(self):
         return self.incoming_summary["qty"]
 
+    @property
+    def expected_unit_cost(self):
+        """Best estimate of what a unit will cost once everything on order has
+        landed: on-hand units at today's average blended with incoming units at
+        their expected landed cost (merchandise + each supplier order's freight
+        and duties spread by merchandise value). Used to cost a preorder sale
+        before the boxes arrive; replaced by the real cost when they ship."""
+        on_hand = max(self.qty_on_hand, 0)
+        qty = on_hand
+        value = Decimal(on_hand) * self.avg_cost
+        for line in self.incoming_lines():
+            r = line.receipt
+            merch = Decimal(line.qty) * line.unit_cost
+            merch_total = r.merchandise_total
+            extra = (r.freight_cost or 0) + (r.duties_cost or 0)
+            alloc = (Decimal(extra) * merch / merch_total) if merch_total else Decimal("0")
+            value += merch + alloc
+            qty += line.qty
+        if qty <= 0:
+            return self.avg_cost
+        return (value / Decimal(qty)).quantize(FOURPLACES, ROUND_HALF_UP)
+
     def barcode_value(self):
         return self.upc or self.sku
 

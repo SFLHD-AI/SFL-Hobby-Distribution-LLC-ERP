@@ -34,7 +34,7 @@
   It does not touch on-hand stock and cannot be picked until the boxes arrive; it releases to picking automatically when the supplier order is marked received.
   {% if preorder_short %}Still short: {% for l, n in preorder_short %}<span class="badge bg-amber-100 text-amber-800">{{ l.product.sku }} −{{ n }}</span> {% endfor %}{% else %}<strong>Stock is on the shelf now</strong> — you can release it.{% endif %}
   {% if can_ship_part_now %}<span class="block mt-1">In stock today: {% for l, n, w in ship_now %}{% if n %}<span class="badge bg-emerald-100 text-emerald-700">{{ l.product.sku }} {{ n }}{% if w %} of {{ l.qty_ordered }}{% endif %}</span> {% endif %}{% endfor %} — those units are held for this customer. Use <b>Ship in-stock items now</b> to send them and let the rest follow.</span>{% endif %}
-  {% if preorder_invoice %}<span class="block mt-1">Invoiced ahead as <a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="underline">{{ preorder_invoice.number }}</a>{% if preorder_invoice.status == 'paid' %} (paid){% endif %}; revenue is recognized when it ships.</span>{% endif %}
+  {% if preorder_invoice %}<span class="block mt-1">Invoiced ahead as <a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="underline">{{ preorder_invoice.number }}</a>{% if preorder_invoice.status == 'paid' %} (paid){% endif %}; profit is booked now with the cost estimated until it ships.</span>{% endif %}
 </div>
 {% endif %}
 {# --- status actions --- #}
@@ -52,7 +52,7 @@
       <button class="btn-secondary" onclick="return confirm('Ship the in-stock items now? The units still coming move to a linked preorder that waits on the supplier order.')">📦 Ship in-stock items now</button></form>
     {% endif %}
     {% if not preorder_invoice %}
-    <a href="{% url 'invoice_create' %}?po={{ po.pk }}" class="btn-secondary" title="Bill ahead of shipping — same invoice screen as any order, add other orders or items">→ Create invoice</a>
+    <a href="{% url 'invoice_create' %}?po={{ po.pk }}" class="btn-secondary" title="Bill ahead of shipping — same invoice screen as any order; the sale counts now">→ Create invoice</a>
     {% else %}<a href="{% url 'invoice_detail' preorder_invoice.pk %}" class="btn-secondary">🧾 {{ preorder_invoice.number }}</a>{% endif %}
   {% elif po.status == 'confirmed' %}
     {% if po.is_preorder and not preorder_invoice %}

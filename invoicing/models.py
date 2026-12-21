@@ -46,10 +46,10 @@ class Invoice(SoftDeleteModel):
     # Opening-balance transfers / AR corrections: real receivables, but NOT
     # revenue earned this period — excluded from P&L, profit and tax reports.
     is_ar_adjustment = models.BooleanField(default=False)
-    # Preorder invoices are cut before the goods ship. The customer owes the
-    # money now (AR), but on the accrual books the revenue is deferred until
-    # the order finalizes; profit reports use ``revenue_date`` (= the ship
-    # date for a preorder, the invoice date otherwise; null while waiting).
+    # Preorder invoices are cut before the goods ship. The sale is final when
+    # the deal is made: revenue and profit count on the invoice date, with the
+    # cost ESTIMATED from the incoming supplier order until the units ship,
+    # when the real average cost replaces it. ``revenue_date`` == ``date``.
     is_preorder = models.BooleanField(default=False)
     preorder_fulfilled_at = models.DateTimeField(null=True, blank=True)
     revenue_date = models.DateField(null=True, blank=True, db_index=True)
@@ -65,10 +65,7 @@ class Invoice(SoftDeleteModel):
         return f"{self.number} — {self.customer.business_name} (${self.total})"
 
     def save(self, *args, **kwargs):
-        if not self.is_preorder:
-            self.revenue_date = self.date
-        elif self.preorder_fulfilled_at and not self.revenue_date:
-            self.revenue_date = timezone.localtime(self.preorder_fulfilled_at).date()
+        self.revenue_date = self.date
         if not self.number:
             self.number = NumberSequence.next_for("invoice")
         if not self.due_date:
@@ -231,12 +228,16 @@ class Invoice(SoftDeleteModel):
                     qty = line.qty_ordered if ahead else line.fulfilled_qty   # nothing picked yet on a preorder
                     if qty <= 0:
                         continue
+                    est = line.product.expected_unit_cost if ahead else None
                     InvoiceLine.objects.create(
                         invoice=invoice, po=po, product=line.product,
                         description=line.description or line.product.name,
                         qty=qty, unit_price=line.unit_price,
                         discount_pct=line.discount_pct,
-                        cost_snapshot=None if ahead else line.cost_snapshot)  # cost arrives when it ships
+                        # a preorder line is costed at the expected landed cost of the
+                        # incoming units until it ships, then at the real average
+                        cost_snapshot=est if ahead else line.cost_snapshot,
+                        cost_estimate=est, cost_is_estimate=ahead)
                 if not ahead:
                     po.mark_invoiced()
             invoice.compute_totals(tax_amount_override=tax_amount_override)
@@ -268,7 +269,8 @@ class Invoice(SoftDeleteModel):
             src = by_product.get(il.product_id)
             if src is not None and src.cost_snapshot is not None:
                 il.cost_snapshot = src.cost_snapshot
-                il.save(update_fields=["cost_snapshot"])
+                il.cost_is_estimate = False
+                il.save(update_fields=["cost_snapshot", "cost_is_estimate"])
         # other orders on this invoice still waiting? then the revenue stays deferred
         from orders.models import PurchaseOrder
         still_waiting = (PurchaseOrder.objects.filter(
@@ -279,22 +281,22 @@ class Invoice(SoftDeleteModel):
             log_activity(user, "preorder_part_shipped", self, note=f"{po.number} shipped; other orders still waiting")
             return
         self.preorder_fulfilled_at = timezone.now()
-        self.revenue_date = timezone.localdate()
-        self.save(update_fields=["preorder_fulfilled_at", "revenue_date"])
-        log_activity(user, "preorder_fulfilled", self, note=f"{po.number} shipped; revenue recognized")
+        self.save(update_fields=["preorder_fulfilled_at"])
+        log_activity(user, "preorder_fulfilled", self, note=f"{po.number} shipped; costs now actual")
 
     def unfulfill_preorder(self, user=None, po=None):
         """Un-finalize repair path: the goods went back into stock, so the
         revenue is deferred again and the costs are cleared."""
         if not self.is_preorder:
             return
-        if po is not None:
-            self.lines.filter(is_deleted=False, po=po).update(cost_snapshot=None)
-        else:
-            self.lines.filter(is_deleted=False).update(cost_snapshot=None)
+        # back to the estimate until it ships again
+        qs = self.lines.filter(is_deleted=False, po=po) if po is not None else self.lines.filter(is_deleted=False)
+        for il in qs:
+            il.cost_snapshot = il.cost_estimate
+            il.cost_is_estimate = True
+            il.save(update_fields=["cost_snapshot", "cost_is_estimate"])
         self.preorder_fulfilled_at = None
-        self.revenue_date = None
-        self.save(update_fields=["preorder_fulfilled_at", "revenue_date"])
+        self.save(update_fields=["preorder_fulfilled_at"])
         log_activity(user, "preorder_unfulfilled", self)
 
     @classmethod
@@ -399,6 +401,11 @@ class InvoiceLine(SoftDeleteModel):
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
     discount_pct = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     cost_snapshot = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    # Preorders: the expected cost used when the sale was booked (kept so the
+    # books can reverse exactly what they accrued) and whether cost_snapshot
+    # is still that estimate rather than the real average at shipping
+    cost_estimate = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    cost_is_estimate = models.BooleanField(default=False)
     # For MANUAL (one-off) lines: no product, so the category lives on the
     # line itself — this is what feeds the profit-by-category report.
     category = models.ForeignKey("inventory.Category", null=True, blank=True,
@@ -434,6 +441,12 @@ class InvoiceLine(SoftDeleteModel):
         if self.discount_pct:
             gross = gross * (Decimal("100") - self.discount_pct) / Decimal("100")
         return gross.quantize(CENTS, ROUND_HALF_UP)
+
+    @property
+    def cost_estimate_total(self):
+        if self.cost_estimate is None:
+            return Decimal("0")
+        return (Decimal(self.qty) * self.cost_estimate).quantize(CENTS, ROUND_HALF_UP)
 
     @property
     def line_profit(self):

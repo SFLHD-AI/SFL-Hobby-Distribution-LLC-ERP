@@ -246,48 +246,60 @@ class PreorderSplitTests(PreorderBase):
 
 
 class PreorderInvoicingAndBooks(PreorderBase):
-    def test_preorder_invoice_defers_revenue_until_shipped_on_accrual_and_cash_counts_the_payment(self):
+    def test_preorder_sale_counts_now_with_estimated_cost_then_trues_up_at_shipping(self):
         po = self.po(6, receipt=self.rcv)
         inv = Invoice.build_preorder(po, user=self.user)
         self.assertTrue(inv.is_preorder and inv.awaiting_fulfilment)
         self.assertEqual(inv.total, D("1200.00"))
-        self.assertIsNone(inv.revenue_date)
-        self.assertEqual(inv.cogs, D("0"))                     # no cost yet: nothing shipped
-        self.assert_stock(4, "100.0000")                       # invoicing moved no stock
-        # accrual: AR up, liability up, NO sales, NO cogs
+        self.assertEqual(inv.revenue_date, TODAY)                 # the sale is final today
+        line = inv.lines.get()
+        # expected landed cost: (4×100 on hand + 10×125 incoming) / 14 = 117.8571
+        self.assertEqual(self.fresh().expected_unit_cost, D("117.8571"))
+        self.assertEqual((line.cost_snapshot, line.cost_estimate, line.cost_is_estimate), (D("117.8571"), D("117.8571"), True))
+        self.assertEqual(inv.cogs, D("707.14"))                   # 6 × 117.8571
+        self.assertEqual(inv.gross_profit, D("1200.00") - D("707.14"))
+        self.assert_stock(4, "100.0000")                           # invoicing moved no stock
+        # accrual: revenue now, estimated cost now, product owed as a liability
         inc, cogs, liab, assets, net = pl(ACCRUAL)
         self.assertEqual(assets.get("ar"), D("1200.00"))
-        self.assertEqual(liab.get("preorder_deferred"), D("1200.00"))
-        self.assertNotIn("sales", inc); self.assertNotIn("cogs", cogs)
+        self.assertEqual(inc.get("sales"), D("1200.00"))
+        self.assertEqual(cogs.get("cogs"), D("707.14"))
+        self.assertEqual(liab.get("goods_owed"), D("707.14"))
+        self.assertEqual(assets.get("inventory"), D("400.00"))    # the 4 on hand, untouched
         # customer pays in full now
         pay = Payment.objects.create(customer=self.cust, amount=D("1200.00"), method="zelle")
         pay.apply_to_invoice(inv, D("1200.00"))
-        inc, cogs, liab, assets, net = pl(ACCRUAL)
-        self.assertNotIn("ar", assets)                         # collected
-        self.assertEqual(liab.get("preorder_deferred"), D("1200.00"))   # still unearned
-        self.assertNotIn("sales", inc)
         inc_c, cogs_c, liab_c, assets_c, net_c = pl(CASH)
-        self.assertEqual(inc_c.get("sales"), D("1200.00"))     # cash basis: income when received (tax rule)
-        self.assertNotIn("preorder_deferred", liab_c)
-        # the boxes arrive and the order ships
+        self.assertEqual(inc_c.get("sales"), D("1200.00"))        # cash basis: income when received
+        self.assertNotIn("goods_owed", liab_c)
+        # the boxes arrive and the order ships: estimate → actual, liability clears
         self.rcv.post(user=self.user)
         po.refresh_from_db(); po.finalize(user=self.user)
-        po.refresh_from_db(); inv.refresh_from_db()
-        self.assertEqual(po.status, PurchaseOrder.INVOICED)   # already billed → straight to invoiced
+        po.refresh_from_db(); inv.refresh_from_db(); line.refresh_from_db()
+        self.assertEqual(po.status, PurchaseOrder.INVOICED)
         self.assertIsNotNone(inv.preorder_fulfilled_at)
-        self.assertEqual(inv.revenue_date, TODAY)
-        self.assertEqual(inv.lines.get().cost_snapshot, D("117.8571"))
-        self.assertEqual(inv.cogs, (D(6) * D("117.8571")).quantize(D("0.01")))
+        self.assertEqual((line.cost_snapshot, line.cost_is_estimate), (D("117.8571"), False))
+        self.assert_stock(8, "117.8571")
         inc, cogs, liab, assets, net = pl(ACCRUAL)
         self.assertEqual(inc.get("sales"), D("1200.00"))
-        self.assertNotIn("preorder_deferred", liab)
-        self.assertEqual(cogs.get("cogs"), D("707.14"))        # 6 × 117.8571 → the movement's exact value
-        self.assertEqual(assets.get("inventory"), D("942.86"))  # 8 × 117.8571
-        # gross profit on the books = exactly the sale less the units' real cost
-        # (net income also carries the test's opening-stock offset, so compare gross)
-        self.assertEqual(inc["sales"] - cogs["cogs"], D("1200.00") - D("707.14"))
-        # gross profit on the invoice itself matches
+        self.assertNotIn("goods_owed", liab)
+        self.assertEqual(cogs.get("cogs"), D("707.14"))           # estimate reversed, actual movement booked
+        self.assertEqual(assets.get("inventory"), D("942.86"))    # 8 × 117.8571
         self.assertEqual(inv.gross_profit, D("1200.00") - D("707.14"))
+
+    def test_estimate_differs_from_actual_and_the_books_end_on_the_actual(self):
+        # freight turns out higher than planned: estimate 117.8571, actual higher
+        po = self.po(6, receipt=self.rcv)
+        inv = Invoice.build_preorder(po, user=self.user)
+        self.rcv.freight_cost = D("190"); self.rcv.save(update_fields=["freight_cost"])
+        self.rcv.post(user=self.user)                              # landed 139 → avg (400+1390)/14 = 127.8571
+        po.refresh_from_db(); po.finalize(user=self.user)
+        line = inv.lines.get()
+        self.assertEqual(line.cost_snapshot, D("127.8571")); self.assertEqual(line.cost_estimate, D("117.8571"))
+        self.assertEqual(inv.cogs, D("767.14"))                   # 6 × 127.8571 — the real cost
+        inc, cogs, liab, assets, net = pl(ACCRUAL)
+        self.assertEqual(cogs.get("cogs"), D("767.14"))           # books agree with the invoice
+        self.assertNotIn("goods_owed", liab)
 
     def test_cannot_double_bill_a_preorder(self):
         po = self.po(6, receipt=self.rcv)
@@ -325,19 +337,21 @@ class PreorderInvoicingAndBooks(PreorderBase):
         self.assertEqual(shipped.__class__.objects.get(pk=shipped.pk).status, PurchaseOrder.INVOICED)
         self.assertEqual(PurchaseOrder.objects.get(pk=pre.pk).status, PurchaseOrder.CONFIRMED)
         self.assertEqual(inv.lines.get(po=shipped).cost_snapshot, D("50.0000"))
-        self.assertIsNone(inv.lines.get(po=pre).cost_snapshot)
-        # the whole invoice is deferred until the preorder ships
+        pre_line = inv.lines.get(po=pre)
+        self.assertEqual((pre_line.cost_snapshot, pre_line.cost_is_estimate), (D("117.8571"), True))
+        # the whole sale counts now; only the preorder part is accrued as product owed
         inc, cogs, liab, assets, net = pl(ACCRUAL)
-        self.assertEqual(liab.get("preorder_deferred"), inv.total)
-        self.assertNotIn("sales", inc)
+        self.assertEqual(inc.get("sales"), inv.total - D("15.00"))   # everything but the shipping charge
+        self.assertEqual(liab.get("goods_owed"), D("707.14"))
+        self.assertEqual(cogs.get("cogs"), D("100.00") + D("707.14"))  # shipped ETBs real + preorder estimate
         self.rcv.post(user=self.user)
         pre.refresh_from_db(); pre.finalize(user=self.user)
         inv.refresh_from_db()
         self.assertIsNotNone(inv.preorder_fulfilled_at)
         self.assertEqual(inv.lines.get(po=pre).cost_snapshot, D("117.8571"))
         inc, cogs, liab, assets, net = pl(ACCRUAL)
-        self.assertNotIn("preorder_deferred", liab)
-        self.assertEqual(inc.get("sales"), inv.total - D("15.00"))   # everything but the shipping charge
+        self.assertNotIn("goods_owed", liab)
+        self.assertEqual(cogs.get("cogs"), D("100.00") + D("707.14"))
 
     def test_two_preorders_on_one_invoice_wait_for_the_last_to_ship(self):
         other = stocked_product("ETB", qty=0, cost="50.00")
@@ -366,24 +380,25 @@ class PreorderInvoicingAndBooks(PreorderBase):
         inv.void(user=self.user)
         self.assertIsNone(PurchaseOrder.objects.get(pk=po.pk).preorder_invoice)
         inc, cogs, liab, assets, net = pl(ACCRUAL)
-        self.assertNotIn("preorder_deferred", liab); self.assertNotIn("ar", assets)
+        self.assertNotIn("goods_owed", liab); self.assertNotIn("ar", assets); self.assertNotIn("sales", inc)
         po.cancel(user=self.user)
         self.assertEqual(self.fresh().qty_incoming_free, 10)
 
-    def test_unfinalize_defers_the_revenue_again_and_restores_stock(self):
+    def test_unfinalize_returns_to_the_estimate_and_restores_stock(self):
         po = self.po(6, receipt=self.rcv)
         inv = Invoice.build_preorder(po, user=self.user)
         self.rcv.post(user=self.user); po.refresh_from_db(); po.finalize(user=self.user)
         po.refresh_from_db()
         po.unfinalize(user=self.user, reason="wrong cost")
         inv.refresh_from_db(); po.refresh_from_db()
-        self.assertIsNone(inv.preorder_fulfilled_at); self.assertIsNone(inv.revenue_date)
-        self.assertIsNone(inv.lines.get().cost_snapshot)
+        self.assertIsNone(inv.preorder_fulfilled_at); self.assertEqual(inv.revenue_date, TODAY)
+        line = inv.lines.get()
+        self.assertEqual((line.cost_snapshot, line.cost_is_estimate), (D("117.8571"), True))   # back to the estimate
         self.assertEqual(po.status, PurchaseOrder.CONFIRMED)
         self.assert_stock(14, "117.8571")
         inc, cogs, liab, assets, net = pl(ACCRUAL)
-        self.assertNotIn("sales", inc); self.assertNotIn("cogs", cogs)
-        self.assertEqual(liab.get("preorder_deferred"), D("1200.00"))
+        self.assertEqual(inc.get("sales"), D("1200.00")); self.assertEqual(cogs.get("cogs"), D("707.14"))
+        self.assertEqual(liab.get("goods_owed"), D("707.14"))
         po.finalize(user=self.user)                            # and again, cleanly
         self.assert_stock(8, "117.8571")
 
@@ -395,14 +410,14 @@ class PreorderInvoicingAndBooks(PreorderBase):
         self.assertFalse(inv.is_preorder); self.assertEqual(inv.revenue_date, TODAY)
         self.assertEqual(inv.lines.get().cost_snapshot, D("117.8571"))
 
-    def test_profit_reports_ignore_unshipped_preorders_and_dashboard_revenue_too(self):
+    def test_profit_reports_show_the_preorder_sale_at_once(self):
         from django.test import Client
         po = self.po(6)
         Invoice.build_preorder(po, user=self.user)
         c = Client(); c.force_login(self.user)
         html = c.get("/reports/pnl/").content.decode()
-        self.assertNotIn("1,200.00", html)                     # no revenue until it ships
-        self.assertEqual(Invoice.objects.filter(revenue_date__isnull=False).count(), 0)
+        self.assertIn("1200.00", html)                         # the sale counts the day it is made
+        self.assertIn("707.14", html)                          # at the estimated cost
         r = c.get("/").content.decode()
         self.assertIn("presold", r)                            # dashboard flags presold incoming units
 
@@ -417,7 +432,7 @@ class PreorderInvoicingAndBooks(PreorderBase):
         html = c.get(f"/inventory/receiving/{self.rcv.pk}/").content.decode()
         self.assertIn("customer preorder", html); self.assertIn(po.number, html)
         html = c.get(f"/invoices/{inv.pk}/").content.decode()
-        self.assertIn("not yet shipped", html)
+        self.assertIn("product not yet shipped", html)
         html = c.get(f"/inventory/{self.p.pk}/").content.decode()
         self.assertIn("2 presold", html)                        # 4 held on the shelf, 2 promised from the shipment
         html = c.get(f"/orders/{po.pk}/edit/").content.decode()
