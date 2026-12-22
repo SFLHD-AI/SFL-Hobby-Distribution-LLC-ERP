@@ -2013,3 +2013,55 @@ class RepackLabelTests(TestCase):
         self.assertNotIn("MIXED CARTON", html); self.assertIn("MIX-A", html)
         r = self.client.get("/inventory/pack-up/", {"p": [a.pk], "n": ["0"]})
         self.assertEqual(r.status_code, 302)
+
+
+class NewProductFromReceiptTests(TestCase):
+    """A product that is not in inventory yet can be created from the supplier order
+    screen and lands on that order as a line, without touching stock until received."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from inventory.models import Category, Supplier
+        self.user = User.objects.create_superuser("own", password="x")
+        self.client.login(username="own", password="x")
+        self.cat = Category.objects.create(name="Sealed TCG Product")
+        self.sup = Supplier.objects.create(name="Tradepost")
+        self.r = Receipt.objects.create(supplier=self.sup, created_by=self.user)
+
+    def _post(self, **extra):
+        data = {"sku": "NEW-BOX", "name": "Brand New Hobby Box", "category": self.cat.pk,
+                "default_price": "150.00", "unit_of_measure": "each", "case_pack_qty": 1,
+                "avg_cost": "0", "reorder_point": 0, "active": "on",
+                "receipt": self.r.pk, "receipt_qty": 12, "receipt_unit_cost": "99.5"}
+        data.update(extra)
+        return self.client.post("/inventory/new/", data)
+
+    def test_link_and_prefill_on_receipt_page(self):
+        html = self.client.get(f"/inventory/receiving/{self.r.pk}/").content.decode()
+        self.assertIn(f"/inventory/new/?receipt={self.r.pk}", html)
+        html = self.client.get(f"/inventory/new/?receipt={self.r.pk}&qty=12&unit_cost=99.5").content.decode()
+        self.assertIn(f"Adding to supplier order", html)
+        self.assertIn(f"RCV-{self.r.pk}", html)
+        self.assertIn('name="receipt_qty" min="1" value="12"', html)
+        self.assertIn('value="99.5"', html)
+        self.assertNotIn("Opening stock", html)
+
+    def test_create_adds_line_and_returns_to_order(self):
+        resp = self._post()
+        self.assertRedirects(resp, f"/inventory/receiving/{self.r.pk}/")
+        p = Product.objects.get(sku="NEW-BOX")
+        line = self.r.lines.get()
+        self.assertEqual((line.product, line.qty, line.unit_cost), (p, 12, Decimal("99.5")))
+        self.assertEqual((p.qty_on_hand, p.avg_cost), (0, Decimal("0")))
+        self.assertEqual(p.movements.count(), 0)
+        self.r.refresh_from_db(); self.r.post(user=self.user)
+        p.refresh_from_db()
+        self.assertEqual((p.qty_on_hand, p.avg_cost), (12, Decimal("99.5")))
+
+    def test_posted_receipt_is_ignored(self):
+        self.r.lines.create(product=Product.objects.create(sku="X", name="X", default_price=1), qty=1, unit_cost=1)
+        self.r.post(user=self.user)
+        resp = self._post()
+        p = Product.objects.get(sku="NEW-BOX")
+        self.assertRedirects(resp, f"/inventory/{p.pk}/")
+        self.assertEqual(self.r.lines.count(), 1)

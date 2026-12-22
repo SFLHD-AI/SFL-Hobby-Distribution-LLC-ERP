@@ -197,6 +197,10 @@ def product_create(request):
             initial = {"name": name[:250], "tcgplayer": back_fill.tcgplayer_id or "",
                        "sku": f"TP-{back_fill.tcgplayer_id}" if back_fill.tcgplayer_id else "",
                        "default_price": (back_fill.unit_cost * Decimal("1.25")).quantize(Decimal("0.01"))}
+    back_receipt = None
+    rid = (request.GET.get("receipt") or request.POST.get("receipt") or "").strip()
+    if rid.isdigit():
+        back_receipt = Receipt.objects.filter(pk=int(rid), posted=False).first()
     form = ProductForm(request.POST or None, request.FILES or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         from inventory.models import TradepostFill
@@ -235,8 +239,26 @@ def product_create(request):
                         .update(matched_product=product)
                 messages.success(request, f"{fill.product_name} is now matched to {product.sku}.")
                 return redirect("receipt_tradepost")
+        if back_receipt:
+            # Opened from a supplier order: put the new product straight on it.
+            try:
+                rq = int(request.POST.get("receipt_qty") or 0)
+            except ValueError:
+                rq = 0
+            try:
+                rc = Decimal(request.POST.get("receipt_unit_cost") or "0")
+            except Exception:
+                rc = Decimal("0")
+            if rq > 0:
+                ReceiptLine.objects.create(receipt=back_receipt, product=product, qty=rq, unit_cost=rc)
+                messages.success(request, f"{product.sku} added to RCV-{back_receipt.pk}: {rq} × ${rc}.")
+            else:
+                messages.info(request, f"{product.sku} created. Add it to RCV-{back_receipt.pk} below.")
+            return redirect("receipt_detail", back_receipt.pk)
         return redirect("product_detail", product.pk)
-    return render(request, "inventory/product_form.html", {"form": form, "product": None})
+    return render(request, "inventory/product_form.html", {
+        "form": form, "product": None, "back_receipt": back_receipt,
+        "receipt_qty": request.GET.get("qty") or "", "receipt_unit_cost": request.GET.get("unit_cost") or ""})
 
 
 @module_required("inventory")

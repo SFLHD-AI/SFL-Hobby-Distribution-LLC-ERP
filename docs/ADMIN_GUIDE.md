@@ -356,6 +356,14 @@ happened after the fact. The order stays received either way.
 
 The Receiving list shows *Refund due* on orders with money coming back.
 
+### A product that is not in inventory yet
+
+On an open supplier order, the "Add item" row has a link **not in inventory yet? + create it**.
+It opens the normal new-product form with a box at the top for the qty and unit cost on this
+order (anything you had typed in the row is carried over). Saving creates the product, puts the
+line on the order and returns you to it. Stock and average cost only move when you mark the
+order received, exactly as for any other line.
+
 ### Suppliers
 
 Receiving → **Suppliers** lists every supplier with order count, last

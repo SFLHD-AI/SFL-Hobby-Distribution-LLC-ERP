@@ -346,7 +346,8 @@
     {% if not receipt.posted %}
     <form method="post" class="flex flex-wrap gap-3 items-end field-inline bg-slate-50 rounded-lg p-3">
       {% csrf_token %}<input type="hidden" name="action" value="add_line">
-      <div class="basis-full lg:basis-auto lg:flex-1 min-w-0"><label class="text-xs text-slate-500 block mb-1">Product — type a SKU, UPC or name, or 📷 scan</label>
+      <div class="basis-full lg:basis-auto lg:flex-1 min-w-0"><label class="text-xs text-slate-500 block mb-1">Product — type a SKU, UPC or name, or 📷 scan
+          <span class="text-slate-300">·</span> <a href="{% url 'product_create' %}?receipt={{ receipt.pk }}" id="newProductLink" class="text-indigo-600 underline">not in inventory yet? + create it</a></label>
         <select name="product" required class="w-full" data-combobox data-scan-select data-scan-next="qty">
           <option value="">— pick product —</option>
           {% for p in products %}<option value="{{ p.pk }}" data-sku="{{ p.sku }}" data-upc="{{ p.all_codes|join:" " }}">{{ p.sku }} — {{ p.name }}</option>{% endfor %}
@@ -357,6 +358,16 @@
         <input type="number" name="unit_cost" step="0.0001" min="0" required class="w-full sm:w-32"></div>
       <button class="btn-primary">Add item</button>
     </form>
+    <script>
+    (function () {
+      var a = document.getElementById('newProductLink'); if (!a) return;
+      var f = a.closest('form'), base = a.getAttribute('href');
+      a.addEventListener('click', function () {
+        var q = f.querySelector('[name=qty]').value, c = f.querySelector('[name=unit_cost]').value;
+        a.href = base + (q ? '&qty=' + encodeURIComponent(q) : '') + (c ? '&unit_cost=' + encodeURIComponent(c) : '');
+      });
+    })();
+    </script>
     {% endif %}
   </div>
 </div>
