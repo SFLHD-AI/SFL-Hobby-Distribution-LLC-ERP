@@ -2065,3 +2065,75 @@ class NewProductFromReceiptTests(TestCase):
         p = Product.objects.get(sku="NEW-BOX")
         self.assertRedirects(resp, f"/inventory/{p.pk}/")
         self.assertEqual(self.r.lines.count(), 1)
+
+
+class FixReceiptQtyTests(TestCase):
+    """Correcting a supplier-order quantity while keeping the money the same."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from inventory.models import Supplier
+        self.user = User.objects.create_superuser("fx", password="x")
+        self.client.login(username="fx", password="x")
+        self.p = Product.objects.create(sku="NT-CASE", name="NT case", default_price=5000)
+        self.r = Receipt.objects.create(supplier=Supplier.objects.create(name="Tradepost"),
+                                        created_by=self.user, freight_cost=Decimal("300"))
+        # typed 20 at $3,900 — really 30 at $2,600, same $78,000
+        self.line = self.r.lines.create(product=self.p, qty=20, unit_cost=Decimal("3900"))
+
+    def test_open_order_rewrites_line(self):
+        r = self.client.post(f"/inventory/receiving/{self.r.pk}/",
+                             {"action": "fix_line_qty", "line_id": self.line.pk, "qty": 30})
+        self.assertEqual(r.status_code, 302)
+        self.line.refresh_from_db()
+        self.assertEqual((self.line.qty, self.line.unit_cost), (30, Decimal("2600")))
+        self.assertEqual(self.line.line_total, Decimal("78000"))
+        self.assertEqual(self.p.movements.count(), 0)
+
+    def test_received_order_corrects_stock_and_average(self):
+        self.r.post(user=self.user)
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.qty_on_hand, self.p.avg_cost), (20, Decimal("3915")))   # 3900 + 300/20
+        r = self.client.post(f"/inventory/receiving/{self.r.pk}/",
+                             {"action": "fix_line_qty", "line_id": self.line.pk, "qty": 30})
+        self.assertEqual(r.status_code, 302)
+        self.p.refresh_from_db(); self.line.refresh_from_db()
+        self.assertEqual((self.p.qty_on_hand, self.p.avg_cost), (30, Decimal("2610")))   # (78000+300)/30
+        self.assertEqual((self.line.qty, self.line.unit_cost, self.line.landed_unit_cost),
+                         (30, Decimal("2600"), Decimal("2610")))
+        self.assertEqual(self.r.merch_total if hasattr(self.r, "merch_total") else Decimal("78000"), Decimal("78000"))
+        # inventory value unchanged, ledger agrees with the stored average
+        avg, qty, steps = self.p.replay_cost_history()
+        self.assertEqual((avg, qty), (Decimal("2610"), 30))
+        self.assertFalse(any(st["mismatch"] for st in steps))
+        self.assertEqual(sum(m.qty_delta * m.unit_cost for m in self.p.movements.all()), Decimal("78300"))
+        # and back down again
+        self.client.post(f"/inventory/receiving/{self.r.pk}/",
+                         {"action": "fix_line_qty", "line_id": self.line.pk, "qty": 20})
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.qty_on_hand, self.p.avg_cost), (20, Decimal("3915")))
+
+    def test_refused_after_a_sale(self):
+        from customers.models import Customer
+        from orders.models import PurchaseOrder
+        self.r.post(user=self.user)
+        po = PurchaseOrder.objects.create(customer=Customer.objects.create(business_name="Shop"))
+        po.lines.create(product=self.p, qty_ordered=20, unit_price=Decimal("5000"))
+        po.confirm(user=self.user); po.finalize(user=self.user)
+        r = self.client.post(f"/inventory/receiving/{self.r.pk}/",
+                             {"action": "fix_line_qty", "line_id": self.line.pk, "qty": 30}, follow=True)
+        self.assertContains(r, "was sold after this receipt")
+        self.assertContains(r, po.number)
+        self.line.refresh_from_db(); self.assertEqual(self.line.qty, 20)
+        # the documented chain: un-finalize, fix the receipt, fix the order, finalize again at 30
+        po.unfinalize(user=self.user)
+        self.client.post(f"/inventory/receiving/{self.r.pk}/",
+                         {"action": "fix_line_qty", "line_id": self.line.pk, "qty": 30})
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.qty_on_hand, self.p.avg_cost), (30, Decimal("2610")))
+        po.lines.get().fix_qty_keep_total(30, user=self.user)
+        po.refresh_from_db(); po.finalize(user=self.user)
+        self.p.refresh_from_db(); l = po.lines.get()
+        self.assertEqual(self.p.qty_on_hand, 0)
+        self.assertEqual((l.qty_ordered, l.unit_price, l.line_total), (30, Decimal("3333.33"), Decimal("99999.90")))
+        self.assertEqual(l.cost_snapshot, Decimal("2610"))

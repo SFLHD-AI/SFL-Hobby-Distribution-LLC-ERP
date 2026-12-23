@@ -1294,6 +1294,18 @@ def receipt_detail(request, pk):
         except ValidationError as e:
             messages.error(request, "; ".join(e.messages))
         return redirect("receipt_detail", pk)
+    if request.method == "POST" and request.POST.get("action") == "fix_line_qty":
+        from inventory.models import fix_receipt_line_qty
+        line = get_object_or_404(ReceiptLine, pk=request.POST.get("line_id"), receipt=receipt, is_deleted=False)
+        try:
+            old_qty = line.qty
+            fix_receipt_line_qty(line, request.POST.get("qty") or 0, user=request.user)
+            messages.success(request, f"{line.product.sku}: quantity {old_qty} → {line.qty}, unit cost now "
+                                      f"${line.unit_cost}, line total unchanged."
+                                      + (f" Average cost is now ${line.product.avg_cost}." if receipt.posted else ""))
+        except (ValidationError, ValueError) as e:
+            messages.error(request, "; ".join(getattr(e, "messages", [str(e)])))
+        return redirect("receipt_detail", pk)
     if request.method == "POST" and request.POST.get("action") == "unpost":
         try:
             receipt.unpost(user=request.user)

@@ -257,7 +257,13 @@
                   {% for p in products %}{% if p.pk != l.product_id %}<option value="{{ p.pk }}" data-sku="{{ p.sku }}" data-upc="{{ p.all_codes|join:" " }}">{{ p.sku }} — {{ p.name }}</option>{% endif %}{% endfor %}
                 </select>
                 <button class="btn-secondary !px-2 !py-1 text-xs">Move line</button></form></details></td>
-          <td class="num">{{ l.qty }}</td>
+          <td class="num">{{ l.qty }}
+            <details class="mt-1 text-left"><summary class="text-xs text-indigo-600 cursor-pointer whitespace-nowrap">wrong qty?</summary>
+              <form method="post" class="flex gap-1 items-center mt-1" onsubmit="return confirm('Change the quantity and keep the line total the same? The unit cost rescales.{% if receipt.posted %} The difference in units goes through the ledger at $0 and the average cost is recomputed.{% endif %}')">
+                {% csrf_token %}<input type="hidden" name="action" value="fix_line_qty"><input type="hidden" name="line_id" value="{{ l.pk }}">
+                <input type="number" name="qty" min="1" value="{{ l.qty }}" class="w-20 text-xs" required>
+                <button class="btn-secondary !px-2 !py-1 text-xs whitespace-nowrap">Fix, same total</button></form>
+              <p class="text-[11px] text-slate-400 mt-1 whitespace-normal w-48">Keeps ${{ l.line_total|floatformat:2|intcomma }}; the unit cost becomes total ÷ qty.</p></details></td>
           <td class="num">${{ l.unit_cost|floatformat:4 }}</td>
           <td class="num">{% if l.landed_unit_cost %}${{ l.landed_unit_cost|floatformat:4 }}{% else %}<span class="text-slate-400">on receive</span>{% endif %}</td>
           <td class="num">${{ l.line_total|floatformat:2|intcomma }}</td>

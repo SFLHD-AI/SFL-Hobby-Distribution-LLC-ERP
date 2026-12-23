@@ -549,6 +549,44 @@ class POLine(SoftDeleteModel):
         """Units of a waiting preorder line still coming from the supplier."""
         return self.qty_ordered - self.reserved_now
 
+    def fix_qty_keep_total(self, new_qty, user=None):
+        """Correct the quantity and rescale the unit price so the line total
+        stays the same. Allowed until the order is finalized (un-finalize a
+        finalized order first, voiding its invoice if it has one). A fully
+        picked line stays fully picked at the new quantity."""
+        new_qty = int(new_qty)
+        if new_qty <= 0:
+            raise ValidationError("Quantity must be at least 1.")
+        po = self.po
+        if po.status not in (PurchaseOrder.DRAFT, PurchaseOrder.CONFIRMED,
+                             PurchaseOrder.PICKING, PurchaseOrder.PICKED):
+            raise ValidationError("This order is finalized. Un-finalize it first "
+                                  "(void its invoice if it has one), then fix the quantity.")
+        old_qty = self.qty_ordered
+        if new_qty == old_qty:
+            raise ValidationError("That is already the quantity on this line.")
+        total = Decimal(old_qty) * self.unit_price
+        new_price = (total / Decimal(new_qty)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+        with transaction.atomic():
+            if po.status == PurchaseOrder.CONFIRMED and not po.awaiting_stock and new_qty > old_qty:
+                extra = new_qty - old_qty
+                if self.product.qty_available < extra:
+                    raise ValidationError(
+                        f"Only {self.product.qty_available} more {self.product.sku} available — "
+                        f"can't raise this line by {extra}.")
+            if self.qty_picked >= old_qty:
+                self.qty_picked = new_qty
+            else:
+                self.qty_picked = min(self.qty_picked, new_qty)
+            self.qty_ordered, self.unit_price = new_qty, new_price
+            if po.awaiting_stock:
+                avail = self.product.qty_available + self.preorder_reserved
+                self.preorder_reserved = min(new_qty, max(avail, 0))
+            self.save(update_fields=["qty_ordered", "unit_price", "qty_picked", "preorder_reserved"])
+            log_activity(user, "po_line_qty_fixed", po,
+                         note=f"{self.product.sku}: {old_qty} → {new_qty} @ ${new_price} (total ${total:.2f})")
+        return self
+
     @property
     def fulfilled_qty(self):
         """Quantity actually leaving stock: picked if picking happened, else ordered."""

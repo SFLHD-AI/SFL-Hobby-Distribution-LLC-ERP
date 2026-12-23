@@ -314,6 +314,25 @@ open order the line simply changes. The Tradepost fill behind the line
 learns the right product so it won't happen again. Refused if some of the
 units were already sold under the wrong product.
 
+### Wrong quantity, right total
+
+Typed 20 cases when it was really 30 for the same money? Every line on a supplier order has
+a **wrong qty?** link under the quantity: enter the real count and click **Fix, same total**.
+The unit cost rescales so the line total (and the bill) does not move.
+
+* On an open order the line is simply rewritten.
+* On a received order the extra or missing units pass through the ledger at $0, so the
+  inventory value stays the same and the average cost becomes value ÷ new quantity. The
+  landed unit cost is recomputed from the same freight share.
+* It is refused once any of that product was sold after the receipt. Then the chain is:
+  void the invoice (unapply payments first) → **Un-finalize** the sales order → fix the
+  receipt line → fix the sales order line (same link on its rows, "fix, same total") →
+  finalize again → create the invoice again. Every step is reversible and the numbers come
+  out exactly as if the right quantity had been entered the first time.
+
+Sales orders have the same **fix, same total** control on each line until they are finalized;
+the unit price rescales to the cent.
+
 ### Undoing things on a supplier order
 
 The **⋯ More** menu at the top of a supplier order holds the undo actions:

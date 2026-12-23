@@ -119,7 +119,20 @@ def po_detail(request, pk):
                 line.qty_ordered = int(request.POST.get("qty", line.qty_ordered))
                 line.unit_price = Decimal(request.POST.get("price", line.unit_price))
                 line.discount_pct = Decimal(request.POST.get("disc", line.discount_pct) or 0)
+                if po.awaiting_stock:
+                    avail = line.product.qty_available + line.preorder_reserved
+                    line.preorder_reserved = min(line.qty_ordered, max(avail, 0))
                 line.save()
+            elif action == "fix_line_qty":
+                line = get_object_or_404(POLine, pk=request.POST["line_id"], po=po)
+                try:
+                    old_q = line.qty_ordered
+                    line.fix_qty_keep_total(request.POST.get("qty") or 0, user=request.user)
+                    messages.success(request, f"{line.product.sku}: {old_q} → {line.qty_ordered} at "
+                                              f"${line.unit_price} each, line total unchanged.")
+                except (ValidationError, ValueError) as e:
+                    messages.error(request, "; ".join(getattr(e, "messages", [str(e)])))
+                return redirect("po_detail", po.pk)
             elif action == "del_line" and po.is_editable:
                 line = get_object_or_404(POLine, pk=request.POST["line_id"], po=po)
                 line.delete(user=request.user)

@@ -437,3 +437,29 @@ class PreorderInvoicingAndBooks(PreorderBase):
         self.assertIn("2 presold", html)                        # 4 held on the shelf, 2 promised from the shipment
         html = c.get(f"/orders/{po.pk}/edit/").content.decode()
         self.assertIn("Preorder", html)
+
+
+class FixPOLineQtyTests(PreorderBase):
+    def test_confirmed_order_keeps_total(self):
+        po = self.po(2, preorder=False)
+        po.lines.get().fix_qty_keep_total(4, user=self.user)
+        l = po.lines.get()
+        self.assertEqual((l.qty_ordered, l.unit_price, l.line_total), (4, Decimal("100"), Decimal("400")))
+        with self.assertRaises(ValidationError):
+            po.lines.get().fix_qty_keep_total(9, user=self.user)     # only 4 on hand
+
+    def test_waiting_preorder_refreshes_reservation(self):
+        po = self.po(6)
+        self.assertEqual(po.lines.get().preorder_reserved, 4)
+        po.lines.get().fix_qty_keep_total(10, user=self.user)
+        l = po.lines.get()
+        self.assertEqual((l.qty_ordered, l.preorder_reserved, l.unit_price), (10, 4, Decimal("120")))
+        self.assertEqual(l.line_total, Decimal("1200"))
+        po.lines.get().fix_qty_keep_total(3, user=self.user)
+        self.assertEqual(po.lines.get().preorder_reserved, 3)
+
+    def test_finalized_is_refused(self):
+        po = self.po(2, preorder=False)
+        po.finalize(user=self.user)
+        with self.assertRaises(ValidationError):
+            po.lines.get().fix_qty_keep_total(3, user=self.user)

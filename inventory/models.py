@@ -1023,6 +1023,74 @@ class ReceiptLine(SoftDeleteModel):
         return (Decimal(self.qty) * self.unit_cost).quantize(CENTS, ROUND_HALF_UP)
 
 
+def fix_receipt_line_qty(line, new_qty, user=None):
+    """Correct a line's quantity while keeping its line total the same
+    (the unit cost rescales). Typed 20 cases when the shipment is really 30
+    at the same money: the value of the goods does not change, only how many
+    units carry it.
+
+    * Open order: the line is simply rewritten.
+    * Received order: the extra (or missing) units go through the ledger at
+      $0 so the inventory value is unchanged and the weighted average cost
+      becomes value ÷ new quantity. Landed unit cost is recomputed from the
+      same freight/duty share. Refused once any unit of the product was sold
+      after the receipt (un-finalize the sales order first) or while a
+      damaged / returned entry is active on the line.
+    """
+    new_qty = int(new_qty)
+    if new_qty <= 0:
+        raise ValidationError("Quantity must be at least 1.")
+    old_qty = line.qty
+    if new_qty == old_qty:
+        raise ValidationError("That is already the quantity on this line.")
+    receipt = line.receipt
+    merch_total = Decimal(old_qty) * line.unit_cost
+    new_unit = (merch_total / Decimal(new_qty)).quantize(FOURPLACES, ROUND_HALF_UP)
+    if not receipt.posted:
+        line.qty, line.unit_cost = new_qty, new_unit
+        line.save(update_fields=["qty", "unit_cost"])
+        log_activity(user, "receipt_line_qty_fixed", receipt,
+                     note=f"{line.product.sku}: {old_qty} → {new_qty} (same total ${merch_total:.2f})")
+        return line
+    if any(not a.reversed for a in line.adjustments.all()):
+        raise ValidationError("Undo the damaged / returned entries on this line first.")
+    product = line.product
+    from orders.models import POLine, PurchaseOrder
+    sold_after = POLine.objects.filter(
+        product=product, is_deleted=False, po__is_deleted=False,
+        po__finalized_at__gt=receipt.posted_at,
+        po__status__in=(PurchaseOrder.FINALIZED, PurchaseOrder.INVOICED,
+                        PurchaseOrder.SHIPPED, PurchaseOrder.DELIVERED)).select_related("po")
+    if sold_after.exists():
+        refs = sorted({l.po.number for l in sold_after})
+        raise ValidationError(
+            f"{product.sku} was sold after this receipt ({', '.join(refs)}). "
+            "Un-finalize that order first (void its invoice if it has one), fix the quantity here, "
+            "then fix the order's quantity and finalize it again.")
+    delta = new_qty - old_qty
+    with transaction.atomic():
+        on_hand, cur_avg = _fresh_qty_avg(product)
+        if on_hand <= 0 or on_hand + delta <= 0:
+            raise ValidationError(
+                f"Only {on_hand} of {product.sku} on hand — the quantity can't be corrected by {delta:+d}.")
+        value = Decimal(on_hand) * cur_avg
+        new_avg = (value / Decimal(on_hand + delta)).quantize(FOURPLACES, ROUND_HALF_UP)
+        alloc = (line.landed_unit_cost or line.unit_cost) * Decimal(old_qty) - merch_total
+        new_landed = ((merch_total + alloc) / Decimal(new_qty)).quantize(FOURPLACES, ROUND_HALF_UP)
+        product.apply_movement(
+            movement_type="receipt", qty_delta=delta, user=user,
+            unit_cost=Decimal("0"), new_avg_cost=new_avg,
+            reference=f"RCV-{receipt.pk}", source=receipt,
+            note=f"Quantity corrected {old_qty} → {new_qty}, same total: {abs(delta)} unit"
+                 f"{'s' if abs(delta) != 1 else ''} {'in' if delta > 0 else 'out'} at $0")
+        line.qty, line.unit_cost, line.landed_unit_cost = new_qty, new_unit, new_landed
+        line.save(update_fields=["qty", "unit_cost", "landed_unit_cost"])
+        log_activity(user, "receipt_line_qty_fixed", receipt,
+                     note=f"{product.sku}: {old_qty} → {new_qty} (same total ${merch_total:.2f}); "
+                          f"avg {cur_avg} → {new_avg}")
+    return line
+
+
 def swap_receipt_line_product(line, new_product, user=None):
     """The line was logged against the wrong product. Point it at the right
     one; if the order was already received, move the units (at the landed
