@@ -678,3 +678,13 @@ class SellingFeeTests(TestCase):
         inv.refresh_from_db()
         self.assertEqual((inv.selling_fees, inv.selling_fee_note, inv.total), (Decimal("4.10"), "DealernetX + ACH", Decimal("40.00")))
         self.assertEqual(inv.profit_after_fees, inv.gross_profit - Decimal("4.10"))
+
+    def test_fee_set_from_order_page_flows_to_invoice(self):
+        po = finalized_po(self.c, self.p, qty=2, price="10")
+        inv = Invoice.build_from_pos([po])
+        html = self.client.get(f"/orders/{po.pk}/").content.decode()
+        self.assertIn('name="selling_fee"', html)
+        r = self.client.post(f"/orders/{po.pk}/", {"action": "set_fee", "selling_fee": "0.60", "selling_fee_note": "DealernetX"})
+        self.assertEqual(r.status_code, 302)
+        po.refresh_from_db(); inv.refresh_from_db()
+        self.assertEqual((po.selling_fee, inv.selling_fees, inv.selling_fee_note), (Decimal("0.60"), Decimal("0.60"), "DealernetX"))

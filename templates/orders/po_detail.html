@@ -197,6 +197,15 @@
         <div class="flex justify-between border-t border-slate-200 pt-2 mt-2 text-base font-bold"><span>Total</span><span>${{ po.total|floatformat:2|intcomma }}</span></div>
         {% if show_costs %}
           {% if po.selling_fee %}<div class="flex justify-between text-slate-500 mt-2"><span>Selling fee you pay{% if po.selling_fee_note %} ({{ po.selling_fee_note }}){% endif %}</span><span>−${{ po.selling_fee|floatformat:2 }}</span></div>{% endif %}
+          {% if po.status != 'cancelled' %}
+          <details class="mt-2"><summary class="text-xs text-indigo-600 cursor-pointer">{% if po.selling_fee %}edit selling fee{% else %}+ selling fee you paid (DealernetX etc.){% endif %}</summary>
+            <form method="post" class="flex gap-2 items-end field-inline mt-2">
+              {% csrf_token %}<input type="hidden" name="action" value="set_fee">
+              <div><label class="text-xs text-slate-500 block mb-1">Fee $</label><input type="number" step="0.01" min="0" name="selling_fee" value="{{ po.selling_fee }}" class="w-24"></div>
+              <div class="flex-1"><label class="text-xs text-slate-500 block mb-1">Note</label><input name="selling_fee_note" value="{{ po.selling_fee_note }}" placeholder="DealernetX 3%" class="w-full"></div>
+              <button class="btn-secondary">Save</button></form>
+            <p class="text-[11px] text-slate-400 mt-1">Not billed to the customer; comes off this order's profit (and its invoice, if one exists).</p></details>
+          {% endif %}
           {% if po.gross_profit is not None %}
           <div class="flex justify-between text-slate-500"><span>Gross profit</span><span>${{ po.gross_profit|floatformat:2|intcomma }}</span></div>
           <div class="flex justify-between font-semibold {% if po.profit_after_fees < 0 %}text-red-600{% else %}text-emerald-700{% endif %}"><span>Profit after fees</span><span>${{ po.profit_after_fees|floatformat:2|intcomma }}</span></div>

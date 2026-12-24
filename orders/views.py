@@ -136,6 +136,24 @@ def po_detail(request, pk):
                     avail = line.product.qty_available + line.preorder_reserved
                     line.preorder_reserved = min(line.qty_ordered, max(avail, 0))
                 line.save()
+            elif action == "set_fee":
+                raw = (request.POST.get("selling_fee") or "0").strip().replace("$", "").replace(",", "")
+                try:
+                    po.selling_fee = Decimal(raw or "0")
+                except Exception:
+                    messages.error(request, "Enter the fee as a number."); return redirect("po_detail", po.pk)
+                po.selling_fee_note = (request.POST.get("selling_fee_note") or "")[:100]
+                po.save(update_fields=["selling_fee", "selling_fee_note"])
+                for inv in {l.invoice for l in po.invoice_lines.filter(is_deleted=False, invoice__is_deleted=False)
+                            if l.invoice.status != "void"}:
+                    pos = {l.po for l in inv.lines.filter(is_deleted=False) if l.po_id}
+                    inv.selling_fees = sum((x.selling_fee for x in pos), Decimal("0.00"))
+                    inv.selling_fee_note = ", ".join(sorted({x.selling_fee_note for x in pos if x.selling_fee_note}))[:100]
+                    inv.save(update_fields=["selling_fees", "selling_fee_note"])
+                log_activity(request.user, "po_fee_set", po, note=f"${po.selling_fee} {po.selling_fee_note}")
+                messages.success(request, f"Selling fee saved: ${po.selling_fee}. Profit after fees updated"
+                                          + (" on the invoice too." if po.invoice_lines.exists() else "."))
+                return redirect("po_detail", po.pk)
             elif action == "fix_line_qty":
                 line = get_object_or_404(POLine, pk=request.POST["line_id"], po=po)
                 try:
