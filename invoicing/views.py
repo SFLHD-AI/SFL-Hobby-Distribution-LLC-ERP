@@ -182,6 +182,13 @@ def invoice_detail(request, pk):
             if action == "void":
                 invoice.void(user=request.user, reason=request.POST.get("reason", ""))
                 messages.success(request, "Invoice voided.")
+            elif action == "set_fees":
+                raw = (request.POST.get("selling_fees") or "0").strip().replace("$", "").replace(",", "")
+                invoice.selling_fees = Decimal(raw or "0")
+                invoice.selling_fee_note = (request.POST.get("selling_fee_note") or "")[:100]
+                invoice.save(update_fields=["selling_fees", "selling_fee_note"])
+                log_activity(request.user, "invoice_fees_set", invoice, note=f"${invoice.selling_fees} {invoice.selling_fee_note}")
+                messages.success(request, "Selling fees saved — profit after fees updated.")
             elif action == "update_tax":
                 raw = request.POST.get("tax_amount", "").strip()
                 invoice.compute_totals(tax_amount_override=Decimal(raw) if raw else None)

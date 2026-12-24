@@ -168,7 +168,7 @@ def customer_detail(request, pk):
     for inv in customer.invoices.filter(is_deleted=False).exclude(status="void"):
         lifetime_revenue += inv.total
         if show_costs:
-            lifetime_profit += inv.gross_profit
+            lifetime_profit += inv.profit_after_fees
 
     return render(request, "customers/customer_detail.html", {
         "customer": customer, "pos": pos, "invoices": invoices, "payments": payments,

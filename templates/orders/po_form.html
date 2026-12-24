@@ -24,6 +24,11 @@
       <div class="rounded-lg border border-slate-200 p-3">
         <label class="flex items-center gap-2 text-sm font-medium">{{ form.charge_shipping }} Charge shipping on this order</label>
         <div class="field mt-2"><label>Shipping charge $</label>{{ form.shipping_charge }}</div>
+        <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
+          <div class="field"><label>Selling fee you pay $</label>{{ form.selling_fee }}</div>
+          <div class="field"><label>Fee note</label>{{ form.selling_fee_note }}</div>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">DealernetX, Whatnot, eBay… fees charged to you on this sale. Not billed to the customer; taken off this order's and invoice's profit. The card charge itself is categorized in Banking as Bank &amp; merchant fees.</p>
       </div>
       <div class="rounded-lg border border-slate-200 p-3">
         <label class="flex items-center gap-2 text-sm font-medium">{{ form.charge_tax }} Charge sales tax</label>

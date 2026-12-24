@@ -637,3 +637,44 @@ class CreditMemoFixTests(TestCase):
         r = self.client.post(f"/invoices/credits/{memo.pk}/", {"action": "void"}, follow=True)
         self.assertIn("Remove the refund", r.content.decode())
         memo.refresh_from_db(); self.assertEqual(memo.status, CreditMemo.APPLIED)
+
+
+class SellingFeeTests(TestCase):
+    """Marketplace fees you pay on a sale come off the order's and invoice's profit,
+    are never billed to the customer, and roll up to the customer's lifetime profit."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        self.c = Customer.objects.create(business_name="DNX Buyer", source="dealernetx")
+        ResaleCertificate.objects.create(customer=self.c, certificate_number="TX-1", issuing_state="TX",
+                                         expiration_date=timezone.localdate() + timedelta(days=100))
+        self.p = stocked_product("FEE-1")          # cost 4.00 each
+        self.user = User.objects.create_superuser("fee", password="x")
+        self.client.force_login(self.user)
+
+    def test_fee_reduces_profit_not_total(self):
+        po = finalized_po(self.c, self.p, qty=10, price="12.50")
+        po.selling_fee, po.selling_fee_note = Decimal("3.75"), "DealernetX 3%"
+        po.save(update_fields=["selling_fee", "selling_fee_note"])
+        self.assertEqual(po.gross_profit, Decimal("85.00"))
+        self.assertEqual(po.profit_after_fees, Decimal("81.25"))
+        inv = Invoice.build_from_pos([po])
+        self.assertEqual((inv.subtotal, inv.total), (Decimal("125.00"), Decimal("125.00")))   # customer pays no fee
+        self.assertEqual((inv.selling_fees, inv.selling_fee_note), (Decimal("3.75"), "DealernetX 3%"))
+        self.assertEqual((inv.gross_profit, inv.profit_after_fees), (Decimal("85.00"), Decimal("81.25")))
+        html = self.client.get(f"/invoices/{inv.pk}/").content.decode()
+        self.assertIn("Profit after fees", html); self.assertIn("81.25", html)
+        pdf_html = self.client.get(f"/customers/{self.c.pk}/").content.decode()
+        self.assertIn("81.25", pdf_html)
+
+    def test_fees_editable_on_invoice_and_consolidated(self):
+        a = finalized_po(self.c, self.p, qty=2, price="10"); a.selling_fee = Decimal("1.00"); a.save()
+        b = finalized_po(self.c, self.p, qty=2, price="10"); b.selling_fee = Decimal("2.50"); b.save()
+        inv = Invoice.build_from_pos([a, b])
+        self.assertEqual(inv.selling_fees, Decimal("3.50"))
+        r = self.client.post(f"/invoices/{inv.pk}/", {"action": "set_fees", "selling_fees": "4.10",
+                                                      "selling_fee_note": "DealernetX + ACH"})
+        self.assertEqual(r.status_code, 302)
+        inv.refresh_from_db()
+        self.assertEqual((inv.selling_fees, inv.selling_fee_note, inv.total), (Decimal("4.10"), "DealernetX + ACH", Decimal("40.00")))
+        self.assertEqual(inv.profit_after_fees, inv.gross_profit - Decimal("4.10"))

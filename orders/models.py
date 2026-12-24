@@ -54,6 +54,13 @@ class PurchaseOrder(SoftDeleteModel):
     # Shipping charge (checkbox + amount, per your spec)
     charge_shipping = models.BooleanField(default=False)
     shipping_charge = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # What the platform (DealernetX, Whatnot, eBay…) charges YOU on this sale. Not billed to
+    # the customer; subtracted from the order's and invoice's profit. The cash leaves through
+    # the card and is categorized there as Bank & merchant fees, so it is not booked twice.
+    selling_fee = models.DecimalField(max_digits=12, decimal_places=2, default=0,
+                                      help_text="Marketplace / platform fee you pay on this sale (not billed)")
+    selling_fee_note = models.CharField(max_length=100, blank=True,
+                                        help_text="e.g. DealernetX 3%")
 
     # Sales tax (checkbox + rate; amount can be overridden at invoicing)
     charge_tax = models.BooleanField(default=False)
@@ -158,6 +165,22 @@ class PurchaseOrder(SoftDeleteModel):
                 continue
             total += Decimal(qty) * line.product.weight_lbs
         return {"weight": total.quantize(Decimal("0.01")), "missing_weights": missing}
+
+    @property
+    def gross_profit(self):
+        """Merchandise profit from the finalization cost snapshots; None before finalization."""
+        profits = [l.line_profit for l in self.live_lines]
+        if not profits or any(pf is None for pf in profits):
+            return None
+        total = sum(profits, Decimal("0"))
+        if self.order_discount_pct:
+            total -= self.order_discount_amount
+        return total.quantize(CENTS, ROUND_HALF_UP)
+
+    @property
+    def profit_after_fees(self):
+        gp = self.gross_profit
+        return None if gp is None else (gp - self.selling_fee).quantize(CENTS, ROUND_HALF_UP)
 
     @property
     def is_editable(self):

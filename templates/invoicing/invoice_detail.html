@@ -132,7 +132,20 @@
           <div class="flex justify-between border-t border-slate-200 pt-2 text-slate-400 text-xs"><span>AR adjustment / balance transfer</span><span>not counted as revenue or profit</span></div>
           {% else %}
           <div class="flex justify-between border-t border-slate-200 pt-2 text-slate-500"><span>COGS</span><span>${{ invoice.cogs|floatformat:2|intcomma }}</span></div>
-          <div class="flex justify-between font-semibold text-emerald-700"><span>Gross profit</span><span>${{ invoice.gross_profit|floatformat:2|intcomma }}</span></div>
+          <div class="flex justify-between {% if invoice.selling_fees %}text-slate-500{% else %}font-semibold text-emerald-700{% endif %}"><span>Gross profit</span><span>${{ invoice.gross_profit|floatformat:2|intcomma }}</span></div>
+          {% if invoice.selling_fees %}
+          <div class="flex justify-between text-slate-500"><span>Selling fees you paid{% if invoice.selling_fee_note %} ({{ invoice.selling_fee_note }}){% endif %}</span><span>−${{ invoice.selling_fees|floatformat:2|intcomma }}</span></div>
+          <div class="flex justify-between font-semibold {% if invoice.profit_after_fees < 0 %}text-red-600{% else %}text-emerald-700{% endif %}"><span>Profit after fees</span><span>${{ invoice.profit_after_fees|floatformat:2|intcomma }}</span></div>
+          {% endif %}
+          {% if invoice.status != 'void' %}
+          <details class="pt-1"><summary class="text-xs text-indigo-600 cursor-pointer">{% if invoice.selling_fees %}edit selling fees{% else %}+ selling fees (DealernetX etc.){% endif %}</summary>
+            <form method="post" class="flex gap-2 items-end field-inline mt-2">
+              {% csrf_token %}<input type="hidden" name="action" value="set_fees">
+              <div><label class="text-xs text-slate-500 block mb-1">Fees $</label><input type="number" step="0.01" min="0" name="selling_fees" value="{{ invoice.selling_fees }}" class="w-24"></div>
+              <div class="flex-1"><label class="text-xs text-slate-500 block mb-1">Note</label><input name="selling_fee_note" value="{{ invoice.selling_fee_note }}" placeholder="DealernetX 3%" class="w-full"></div>
+              <button class="btn-secondary">Save</button></form>
+            <p class="text-[11px] text-slate-400 mt-1">Not shown to the customer. The card charge itself is categorized in Banking as Bank &amp; merchant fees, so it is counted once.</p></details>
+          {% endif %}
           {% endif %}
         {% endif %}
       </div>

@@ -840,6 +840,19 @@ authorization number in the **Verification authorization #** field (quick-add or
 certificate form). It is saved as valid through December 31 and must be re-verified each
 January. Out-of-state buyers: record their home-state resale number and state.
 
+## Selling fees (DealernetX, Whatnot, eBay…)
+
+Fees a platform charges **you** on a sale go in **Selling fee you pay** on the order form
+(with a note such as "DealernetX 3%"). They are never billed to the customer. The order and
+its invoice show *Gross profit*, the fee, and **Profit after fees**; the invoice has an
+"edit selling fees" link if the amount only becomes known later. Consolidated invoices add
+the fees of all their orders. Customer pages and the "Revenue and profit by customer" report
+use profit after fees.
+
+The fee is informational on the sale side. The money actually leaves through your card, and
+that charge is categorized in Banking as *Bank & merchant fees* (a starter rule does this for
+DealernetX), which is where the P&L and taxes count it, once.
+
 ## Preorders (selling stock that is still on a supplier order)
 
 Tick **Preorder** on a new order and, optionally, pick the supplier order (RCV) it is waiting on. Confirming a preorder reserves incoming units instead of on-hand stock: the check is on-hand available + units on open supplier orders − units already promised to other preorders. The order shows a violet **Preorder — waiting on stock** badge, does not count against on-hand availability, and stays out of the pick queue.

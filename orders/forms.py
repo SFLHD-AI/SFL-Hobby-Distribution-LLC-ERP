@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django import forms
 
 from core.models import CompanySettings
@@ -9,6 +10,7 @@ class POForm(forms.ModelForm):
         model = PurchaseOrder
         fields = ["customer", "ship_to", "priority", "customer_po_ref",
                   "order_discount_pct", "charge_shipping", "shipping_charge",
+                  "selling_fee", "selling_fee_note",
                   "charge_tax", "tax_rate", "local_delivery", "is_preorder", "preorder_receipt",
                   "notes", "internal_notes"]
         widgets = {
@@ -36,6 +38,8 @@ class POForm(forms.ModelForm):
         # default tax rate from settings
         if not self.instance.pk:
             self.fields["tax_rate"].initial = CompanySettings.get().default_tax_rate
+        self.fields["selling_fee"].required = False
+        self.fields["selling_fee_note"].required = False
         # limit ship_to to the selected customer's addresses
         customer = None
         if self.instance.pk:
@@ -63,3 +67,6 @@ class POForm(forms.ModelForm):
             self.add_error("ship_to",
                            "That address belongs to a different customer.")
         return cleaned
+
+    def clean_selling_fee(self):
+        return self.cleaned_data.get("selling_fee") or Decimal("0")

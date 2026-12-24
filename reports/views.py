@@ -167,22 +167,23 @@ def revenue_by_customer(request):
                 .exclude(status=Invoice.VOID)
                 .exclude(is_ar_adjustment=True)
                 .select_related("customer"))
-    agg = defaultdict(lambda: {"rev": ZERO, "ship": ZERO, "cogs": ZERO, "n": 0})
+    agg = defaultdict(lambda: {"rev": ZERO, "ship": ZERO, "cogs": ZERO, "fees": ZERO, "n": 0})
     for i in invoices:
         a = agg[i.customer.business_name]
         a["rev"] += i.subtotal          # merchandise only — shipping kept separate
         a["ship"] += i.shipping_charge
         a["cogs"] += i.cogs
+        a["fees"] += i.selling_fees
         a["n"] += 1
     rows = []
     for name, a in sorted(agg.items(), key=lambda kv: -kv[1]["rev"]):
-        profit = a["rev"] - a["cogs"]
+        profit = a["rev"] - a["cogs"] - a["fees"]
         margin = (profit / a["rev"] * 100) if a["rev"] else 0
         rows.append([name, a["n"], f"{a['rev']:.2f}", f"{a['ship']:.2f}",
-                     f"{a['cogs']:.2f}", f"{profit:.2f}", f"{margin:.1f}%"])
+                     f"{a['cogs']:.2f}", f"{a['fees']:.2f}", f"{profit:.2f}", f"{margin:.1f}%"])
     return _out(request, title="Revenue and profit by customer",
                 columns=["Customer", "Invoices", "Merch revenue $", "Shipping $",
-                         "COGS $", "Profit $", "Margin"],
+                         "COGS $", "Selling fees $", "Profit after fees $", "Margin"],
                 rows=rows, extra={"show_period": True, "start": start, "end": end})
 
 

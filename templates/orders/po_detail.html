@@ -195,6 +195,13 @@
         {% if po.charge_shipping %}<div class="flex justify-between"><span class="text-slate-500">Shipping</span><span>${{ po.shipping_charge|floatformat:2 }}</span></div>{% endif %}
         {% if po.charge_tax %}<div class="flex justify-between"><span class="text-slate-500">Tax ({{ po.tax_rate|floatformat:"-3" }}%)</span><span>${{ po.tax_amount|floatformat:2 }}</span></div>{% endif %}
         <div class="flex justify-between border-t border-slate-200 pt-2 mt-2 text-base font-bold"><span>Total</span><span>${{ po.total|floatformat:2|intcomma }}</span></div>
+        {% if show_costs %}
+          {% if po.selling_fee %}<div class="flex justify-between text-slate-500 mt-2"><span>Selling fee you pay{% if po.selling_fee_note %} ({{ po.selling_fee_note }}){% endif %}</span><span>−${{ po.selling_fee|floatformat:2 }}</span></div>{% endif %}
+          {% if po.gross_profit is not None %}
+          <div class="flex justify-between text-slate-500"><span>Gross profit</span><span>${{ po.gross_profit|floatformat:2|intcomma }}</span></div>
+          <div class="flex justify-between font-semibold {% if po.profit_after_fees < 0 %}text-red-600{% else %}text-emerald-700{% endif %}"><span>Profit after fees</span><span>${{ po.profit_after_fees|floatformat:2|intcomma }}</span></div>
+          {% endif %}
+        {% endif %}
         {% with w=po.total_weight_lbs %}
         <div class="flex justify-between border-t border-slate-200 pt-2 mt-2">
           <span class="text-slate-500">⚖ Est. ship weight</span>

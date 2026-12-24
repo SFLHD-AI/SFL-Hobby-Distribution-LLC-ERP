@@ -62,6 +62,7 @@ STARTER_RULES = [
     ("eBay purchases", "ebay", "out", "categorize", "inventory_purchases", False),
 
     # --- selling platform & processor fees -----------------------------------
+    ("DealernetX fees", "dealernetx", "out", "categorize", ("category", "Bank & merchant fees"), True),
     ("Stripe fees", "stripe", "out", "categorize", ("category", "Bank & merchant fees"), True),
     ("Square fees", "square inc", "out", "categorize", ("category", "Bank & merchant fees"), True),
     ("PayPal fees", "paypal", "out", "categorize", ("category", "Bank & merchant fees"), False),

@@ -36,6 +36,9 @@ class Invoice(SoftDeleteModel):
     subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     discount_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     shipping_charge = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # platform fees you paid on the orders behind this invoice (not billed; off the profit)
+    selling_fees = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    selling_fee_note = models.CharField(max_length=100, blank=True)
     tax_rate = models.DecimalField(max_digits=6, decimal_places=3, default=0)
     tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_overridden = models.BooleanField(
@@ -160,6 +163,10 @@ class Invoice(SoftDeleteModel):
     def gross_profit(self):
         return self.subtotal - self.cogs
 
+    @property
+    def profit_after_fees(self):
+        return (self.gross_profit - self.selling_fees).quantize(CENTS, ROUND_HALF_UP)
+
     # --- builders --------------------------------------------------------------
     @classmethod
     def build_from_pos(cls, pos, user=None, shipping_charge=None, tax_rate=None,
@@ -213,6 +220,8 @@ class Invoice(SoftDeleteModel):
                 terms=customer.payment_terms,
                 bill_to="\n".join(p for p in bill_parts if p and p.strip(", ")),
                 ship_to=ship_to_text,
+                selling_fees=sum((po.selling_fee for po in pos), Decimal("0.00")),
+                selling_fee_note=", ".join(sorted({po.selling_fee_note for po in pos if po.selling_fee_note}))[:100],
                 shipping_charge=(shipping_charge if shipping_charge is not None
                                  else sum((po.shipping_charge for po in pos if po.charge_shipping),
                                           Decimal("0.00"))),
