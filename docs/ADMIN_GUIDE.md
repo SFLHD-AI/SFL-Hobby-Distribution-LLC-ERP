@@ -818,6 +818,28 @@ happens without a valid cert: **charge tax** or **block finalization**.
 - Nightly `backup_db` keeps 14 compressed database backups.
 - Global search (top bar) finds SKUs, customers, PO/invoice/tracking numbers.
 
+## Marketplace buyers (DealernetX and others) and sales tax
+
+On a new order, **+ new customer (DealernetX / other platform)** opens a one-screen quick-add:
+name, platform and username, ship-to address, payment terms, and (optionally) their resale
+number. Saving creates the customer with a default ship-to and returns to the order form with
+them selected. The customer page shows the platform badge.
+
+Sales tax defaults itself on the order form from two facts: where it ships and whether the
+customer has a valid resale certificate on file.
+
+* Ships **out of state** → no Florida sales tax, certificate or not (interstate shipment).
+* Ships **inside Florida** with a valid certificate on file → no tax.
+* Ships **inside Florida** with none → the "Charge sales tax" box is ticked; untick it only if
+  you are sure.
+
+Buying "through the platform" is not a substitute for documentation: DealernetX's terms leave
+taxes to the buyer and seller. For a Florida buyer you do not need paperwork from them: verify
+their sales-tax number on the Department of Revenue's resale-certificate check and record the
+authorization number in the **Verification authorization #** field (quick-add or the
+certificate form). It is saved as valid through December 31 and must be re-verified each
+January. Out-of-state buyers: record their home-state resale number and state.
+
 ## Preorders (selling stock that is still on a supplier order)
 
 Tick **Preorder** on a new order and, optionally, pick the supplier order (RCV) it is waiting on. Confirming a preorder reserves incoming units instead of on-hand stock: the check is on-hand available + units on open supplier orders − units already promised to other preorders. The order shows a violet **Preorder — waiting on stock** badge, does not count against on-hand availability, and stays out of the pick queue.

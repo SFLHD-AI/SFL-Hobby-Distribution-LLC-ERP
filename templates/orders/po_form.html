@@ -7,7 +7,8 @@
   {% if form.errors %}<div class="rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3">{{ form.errors }}</div>{% endif %}
   <div class="card-pad space-y-4">
     <div class="grid md:grid-cols-2 gap-4">
-      <div class="field"><label>Customer *</label>{{ form.customer }}</div>
+      <div class="field"><label>Customer *</label>{{ form.customer }}
+        {% if not po %}<p class="text-xs mt-1"><a href="{% url 'customer_quick_create' %}?next=po&source=dealernetx" class="text-indigo-600 underline">+ new customer (DealernetX / other platform)</a></p>{% endif %}</div>
       <div class="field"><label>Ship to</label>{{ form.ship_to }}
         <p class="text-xs text-slate-400 mt-1">Only the selected customer's saved addresses are shown — add more on their customer page.</p></div>
     </div>
@@ -27,7 +28,7 @@
       <div class="rounded-lg border border-slate-200 p-3">
         <label class="flex items-center gap-2 text-sm font-medium">{{ form.charge_tax }} Charge sales tax</label>
         <div class="field mt-2"><label>Tax rate %</label>{{ form.tax_rate }}</div>
-        <p class="text-xs text-slate-400 mt-1">Defaults from Settings. Tax auto-applies if the customer lacks a valid resale certificate (per their policy).</p>
+        <p class="text-xs text-slate-400 mt-1" id="taxHint">Defaults from Settings. Ticked automatically when the order ships inside {{ company_state|default:"your state" }} and the customer has no valid resale certificate; shipments out of state are not taxed here.</p>
       </div>
     </div>
     <div class="rounded-lg border border-slate-200 p-3">
@@ -51,6 +52,34 @@
   </div>
 </form>
 {{ addr_map|json_script:"addrMap" }}
+{{ cust_map|json_script:"custMap" }}
+<script>
+// Default the sales-tax box from where it ships and whether the buyer has a certificate
+(function () {
+  var addrMap = JSON.parse(document.getElementById('addrMap').textContent);
+  var custMap = JSON.parse(document.getElementById('custMap').textContent);
+  var home = {{ company_state|default:""|lower|stringformat:"r"|safe }};
+  var custSel = document.getElementById('id_customer'), shipSel = document.getElementById('id_ship_to');
+  var taxBox = document.getElementById('id_charge_tax'), hint = document.getElementById('taxHint');
+  if (!custSel || !shipSel || !taxBox) return;
+  var isNew = {{ po|yesno:"false,true" }};
+  function norm(st) { st = (st || '').trim().toLowerCase(); return st === 'florida' ? 'fl' : st; }
+  function decide() {
+    var c = custMap[custSel.value]; if (!c) return;
+    var addrs = addrMap[custSel.value] || [];
+    var a = addrs.find(function (x) { return String(x.id) === String(shipSel.value); });
+    var st = a ? norm(a.state) : norm(c.state);
+    var inState = !home || !st || st === norm(home);
+    var should = inState && !c.cert;
+    if (isNew) taxBox.checked = should;
+    if (hint) hint.textContent = !inState ? 'Ships out of state — no ' + home.toUpperCase() + ' sales tax.' :
+      (c.cert ? 'Valid resale certificate on file — no tax.' : 'No valid resale certificate and ships in state — tax applies.');
+  }
+  custSel.addEventListener('change', function () { setTimeout(decide, 0); });
+  shipSel.addEventListener('change', decide);
+  setTimeout(decide, 0);
+})();
+</script>
 <script>
 // Ship-to dropdown always shows ONLY the selected customer's addresses
 (function () {

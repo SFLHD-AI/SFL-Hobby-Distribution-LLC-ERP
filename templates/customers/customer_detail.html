@@ -17,7 +17,7 @@
   <div>
     <h1 class="page-title">{{ customer.business_name }}
       {% if not customer.active %}<span class="badge bg-slate-200 text-slate-600">inactive</span>{% endif %}</h1>
-    <p class="text-slate-500 text-sm">{{ customer.email }} · {{ customer.phone }} · {{ customer.get_payment_terms_display }}</p>
+    <p class="text-slate-500 text-sm">{% if customer.source != "direct" %}<span class="badge bg-indigo-50 text-indigo-700">{{ customer.get_source_display }}{% if customer.platform_handle %} · {{ customer.platform_handle }}{% endif %}</span> · {% endif %}{{ customer.email }} · {{ customer.phone }} · {{ customer.get_payment_terms_display }}</p>
   </div>
   <div class="flex flex-wrap gap-2">
     <a href="{% url 'customer_statement_pdf' customer.pk %}" target="_blank" class="btn-secondary">📄 Statement</a>

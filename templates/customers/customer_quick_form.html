@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Quick-add customer{% endblock %}
+{% block content %}
+<h1 class="page-title mb-1">Quick-add customer</h1>
+<p class="text-sm text-slate-500 mb-5">For a buyer from DealernetX or another platform. Name, where they came from, where it ships, and their resale number if you have it. You can fill in the rest on their customer page later.</p>
+<form method="post" class="max-w-3xl space-y-6">
+  {% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+  {% if form.errors %}<div class="rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3">{{ form.errors }}</div>{% endif %}
+  <div class="card-pad space-y-4">
+    <div class="grid md:grid-cols-3 gap-4">
+      <div class="field md:col-span-2"><label>Business / buyer name *</label>{{ form.business_name }}</div>
+      <div class="field"><label>Came from</label>{{ form.source }}</div>
+    </div>
+    <div class="grid md:grid-cols-3 gap-4">
+      <div class="field"><label>Username on the platform</label>{{ form.platform_handle }}</div>
+      <div class="field"><label>Email</label>{{ form.email }}</div>
+      <div class="field"><label>Phone</label>{{ form.phone }}</div>
+    </div>
+  </div>
+  <div class="card-pad space-y-4">
+    <h2 class="font-semibold">Ship to</h2>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div class="field"><label>Address *</label>{{ form.line1 }}</div>
+      <div class="field"><label>Address 2</label>{{ form.line2 }}</div>
+    </div>
+    <div class="grid md:grid-cols-3 gap-4">
+      <div class="field"><label>City *</label>{{ form.city }}</div>
+      <div class="field"><label>State *</label>{{ form.state }}</div>
+      <div class="field"><label>ZIP *</label>{{ form.zip_code }}</div>
+    </div>
+  </div>
+  <div class="card-pad space-y-4 border-2 border-dashed border-amber-200">
+    <h2 class="font-semibold">Resale number <span class="text-xs font-normal text-slate-400">(optional, but it is what makes a sale tax-free)</span></h2>
+    <div class="grid md:grid-cols-3 gap-4">
+      <div class="field"><label>Resale / sales tax number</label>{{ form.resale_number }}</div>
+      <div class="field"><label>Issuing state</label>{{ form.resale_state }}<p class="text-xs text-slate-400 mt-1">blank = ship-to state</p></div>
+      <div class="field"><label>Verification authorization #</label>{{ form.verification_number }}</div>
+    </div>
+    <p class="text-xs text-slate-500">Shipments <b>outside Florida</b> carry no Florida sales tax either way. Shipments <b>inside Florida</b> are taxed unless a resale number is on file: Florida buyers can be verified on the Department of Revenue's resale-certificate check with just their number, no paperwork from them needed. The number is saved as valid through December 31 of this year.</p>
+  </div>
+  <div class="card-pad space-y-4">
+    <div class="grid md:grid-cols-2 gap-4">
+      <div class="field"><label>Payment terms</label>{{ form.payment_terms }}</div>
+      <div class="field"><label>Notes</label>{{ form.notes }}</div>
+    </div>
+  </div>
+  <div class="flex gap-2">
+    <button class="btn-primary">{% if next == "po" %}Save & start their order{% else %}Save customer{% endif %}</button>
+    <a href="{% if next == "po" %}{% url 'po_create' %}{% else %}{% url 'customer_list' %}{% endif %}" class="btn-secondary">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -10,7 +10,11 @@
       <div class="field md:col-span-2"><label>Business name *</label>{{ form.business_name }}</div>
       <div class="field"><label>Phone</label>{{ form.phone }}</div>
     </div>
-    <div class="field"><label>Billing email</label>{{ form.email }}</div>
+    <div class="grid md:grid-cols-3 gap-4">
+      <div class="field"><label>Came from</label>{{ form.source }}</div>
+      <div class="field"><label>Username on the platform</label>{{ form.platform_handle }}</div>
+      <div class="field"><label>Billing email</label>{{ form.email }}</div>
+    </div>
     <div class="grid md:grid-cols-2 gap-4">
       <div class="field"><label>Billing address 1</label>{{ form.billing_line1 }}</div>
       <div class="field"><label>Billing address 2</label>{{ form.billing_line2 }}</div>

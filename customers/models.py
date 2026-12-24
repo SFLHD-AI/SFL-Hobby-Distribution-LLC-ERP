@@ -27,7 +27,21 @@ class Customer(SoftDeleteModel):
         ("block", "Block finalization"),
     ]
 
+    SOURCES = [
+        ("direct", "Direct / walk-in"),
+        ("dealernetx", "DealernetX"),
+        ("tradepost", "Tradepost"),
+        ("whatnot", "Whatnot"),
+        ("ebay", "eBay"),
+        ("show", "Card show"),
+        ("other", "Other"),
+    ]
+
     business_name = models.CharField(max_length=200, db_index=True)
+    source = models.CharField(max_length=20, choices=SOURCES, default="direct",
+                              help_text="Where this customer came from")
+    platform_handle = models.CharField(max_length=100, blank=True,
+                                       help_text="Their username on that platform")
     phone = models.CharField(max_length=50, blank=True)
     email = models.EmailField(blank=True, help_text="Primary billing email")
 
@@ -164,6 +178,12 @@ class ResaleCertificate(SoftDeleteModel):
     issuing_state = models.CharField(max_length=50)
     issue_date = models.DateField(null=True, blank=True)
     expiration_date = models.DateField()
+    # Florida lets the seller verify a buyer's number with the Department of
+    # Revenue instead of collecting a paper certificate; keep the proof here.
+    verification_number = models.CharField(
+        max_length=60, blank=True,
+        help_text="Authorization / transaction number from the state's resale verification")
+    verified_on = models.DateField(null=True, blank=True)
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

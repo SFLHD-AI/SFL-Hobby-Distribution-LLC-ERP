@@ -65,3 +65,47 @@ class POShipToScopingTests(TestCase):
                        "priority": 3, "order_discount_pct": 0,
                        "shipping_charge": 0, "tax_rate": 0})
         self.assertTrue(form.is_valid(), form.errors)
+
+
+class QuickCustomerTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser("qc", password="x"))
+
+    def _data(self, **kw):
+        d = {"business_name": "Ross Cards", "source": "dealernetx", "platform_handle": "rosscards",
+             "email": "", "phone": "", "line1": "9 Elm", "line2": "", "city": "Austin", "state": "TX",
+             "zip_code": "73301", "resale_number": "", "resale_state": "", "verification_number": "",
+             "payment_terms": "due_on_receipt", "notes": "", "next": "po"}
+        d.update(kw); return d
+
+    def test_link_on_new_order_form(self):
+        html = self.client.get("/orders/new/").content.decode()
+        i = html.find("Customer *")
+        self.assertIn("/customers/quick/?next=po", html[i:i + 1500] if i >= 0 else html)
+
+    def test_creates_customer_address_and_returns_to_order(self):
+        r = self.client.post("/customers/quick/?next=po", self._data())
+        c = Customer.objects.get(business_name="Ross Cards")
+        self.assertRedirects(r, f"/orders/new/?customer={c.pk}")
+        self.assertEqual((c.source, c.platform_handle), ("dealernetx", "rosscards"))
+        a = c.shipping_addresses.get() if hasattr(c, "shipping_addresses") else c.addresses.get()
+        self.assertEqual((a.city, a.state, a.is_default), ("Austin", "TX", True))
+        self.assertFalse(c.has_valid_certificate)
+        # the new order form carries the customer and knows its state
+        html = self.client.get(f"/orders/new/?customer={c.pk}").content.decode()
+        self.assertIn('"state": "TX"', html)
+
+    def test_resale_number_becomes_a_certificate_through_year_end(self):
+        from django.utils import timezone
+        r = self.client.post("/customers/quick/", self._data(
+            state="FL", city="Tampa", zip_code="33610", resale_number="12-3456789012-3",
+            verification_number="AUTH-778", next=""))
+        c = Customer.objects.get(business_name="Ross Cards")
+        self.assertRedirects(r, f"/customers/{c.pk}/")
+        cert = c.certificates.get()
+        self.assertEqual((cert.issuing_state, cert.verification_number), ("FL", "AUTH-778"))
+        self.assertEqual(cert.expiration_date.month, 12)
+        self.assertEqual(cert.expiration_date.year, timezone.localdate().year)
+        self.assertEqual(cert.verified_on, timezone.localdate())
+        self.assertTrue(c.has_valid_certificate)

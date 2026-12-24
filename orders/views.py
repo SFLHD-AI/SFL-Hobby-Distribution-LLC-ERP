@@ -66,8 +66,20 @@ def _addr_map():
     for a in ShippingAddress.objects.filter(is_deleted=False).order_by("-is_default", "label"):
         out.setdefault(str(a.customer_id), []).append(
             {"id": a.pk, "label": f"{a.label}: {a.line1}, {a.city} {a.state}",
-             "def": a.is_default})
+             "def": a.is_default, "state": a.state})
     return out
+
+
+def _cust_map():
+    """{customer_id: {cert: bool, state}} for defaulting the sales-tax box."""
+    from customers.models import Customer
+    return {str(c.pk): {"cert": c.has_valid_certificate, "state": c.billing_state}
+            for c in Customer.objects.filter(is_deleted=False)}
+
+
+def _company_state():
+    from core.models import CompanySettings
+    return (CompanySettings.get().state or "").strip()
 
 
 @module_required("orders")
@@ -84,7 +96,8 @@ def po_create(request):
         messages.success(request, f"{po.number} created — add items below.")
         return redirect("po_detail", po.pk)
     return render(request, "orders/po_form.html",
-                  {"form": form, "po": None, "addr_map": _addr_map()})
+                  {"form": form, "po": None, "addr_map": _addr_map(), "cust_map": _cust_map(),
+                   "company_state": _company_state()})
 
 
 @module_required("orders")
@@ -100,7 +113,7 @@ def po_edit(request, pk):
         log_activity(request.user, "update", po, changes=changes)
         return redirect("po_detail", pk)
     return render(request, "orders/po_form.html",
-                  {"form": form, "po": po, "addr_map": _addr_map()})
+                  {"form": form, "po": po, "addr_map": _addr_map(), "cust_map": _cust_map(), "company_state": _company_state()})
 
 
 @module_required("orders")

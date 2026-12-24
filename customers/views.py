@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.mail import EmailMessage
 from django.db import models
+from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
@@ -46,6 +47,46 @@ def customer_create(request):
         messages.success(request, f"{customer.business_name} created. Add a shipping address and resale certificate below.")
         return redirect("customer_detail", customer.pk)
     return render(request, "customers/customer_form.html", {"form": form, "customer": None})
+
+
+@module_required("customers")
+def customer_quick_create(request):
+    """Add a marketplace buyer in one screen and go straight back to a new order."""
+    import datetime as _dt
+    from customers.forms import QuickCustomerForm
+    from customers.models import ResaleCertificate, ShippingAddress
+    form = QuickCustomerForm(request.POST or None,
+                             initial={"source": request.GET.get("source") or "dealernetx"})
+    if request.method == "POST" and form.is_valid():
+        d = form.cleaned_data
+        customer = Customer.objects.create(
+            business_name=d["business_name"], source=d["source"],
+            platform_handle=d["platform_handle"], email=d["email"], phone=d["phone"],
+            billing_line1=d["line1"], billing_line2=d["line2"], billing_city=d["city"],
+            billing_state=d["state"], billing_zip=d["zip_code"],
+            payment_terms=d["payment_terms"], notes=d["notes"])
+        ShippingAddress.objects.create(
+            customer=customer, label="Main", line1=d["line1"], line2=d["line2"],
+            city=d["city"], state=d["state"], zip_code=d["zip_code"], phone=d["phone"],
+            is_default=True)
+        if d["resale_number"]:
+            today = timezone.localdate()
+            ResaleCertificate.objects.create(
+                customer=customer, certificate_number=d["resale_number"],
+                issuing_state=d["resale_state"] or d["state"],
+                issue_date=today, expiration_date=_dt.date(today.year, 12, 31),
+                verification_number=d["verification_number"],
+                verified_on=today if d["verification_number"] else None)
+        log_activity(request.user, "create", customer, note=f"quick add ({customer.get_source_display()})")
+        messages.success(request, f"{customer.business_name} added"
+                         + (" with a resale number on file." if d["resale_number"] else
+                            " — no resale number, so Florida shipments will be taxed."))
+        nxt = request.POST.get("next") or request.GET.get("next") or ""
+        if nxt == "po":
+            return redirect(f"{reverse('po_create')}?customer={customer.pk}")
+        return redirect("customer_detail", customer.pk)
+    return render(request, "customers/customer_quick_form.html",
+                  {"form": form, "next": request.GET.get("next") or ""})
 
 
 @module_required("customers")
